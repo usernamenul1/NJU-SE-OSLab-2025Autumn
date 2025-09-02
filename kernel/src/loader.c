@@ -9,21 +9,33 @@
 uint32_t load_elf(PD *pgdir, const char *name) {
   Elf32_Ehdr elf;
   Elf32_Phdr ph;
-  inode_t *inode = iopen(name, TYPE_NONE);
+  /*
+    在代码里，我们首先用iopen打开了要加载的用户程序的ELF文件，因为一开始我们只需要ELF头，
+    所以我们使用iread从这个文件的第0字节处读取ELF头那么大（52字节）的数据到elf变量里。
+    要注意这里elf和ph都是ELF头和段头的局部变量，而不是像前面load_kernel那里的指针。
+  */
+  inode_t *inode = iopen(name, TYPE_NONE);  
+  
   if (!inode) return -1;
   iread(inode, 0, &elf, sizeof(elf));
   if (*(uint32_t*)(&elf) != 0x464c457f) { // check ELF magic number
     iclose(inode);
     return -1;
   }
-
+  /*
+    然后我们需要依次读取每个段头，注意到第i个段头在ELF文件的位置是phoff + i*sizeof(ph)，
+    其中phoff为ELF头告诉我们的段头表偏移量，sizeof(ph)是段头的大小，所以我们仍然使用iread来读取，
+    读到我们的ph变量里。类似地，ELF文件里的别的数据也可以这么使用iread来读取。
+  */
   // WEEK3-virtual-memory: Restore cr3 for convenient loading
-
+  
   for (int i = 0; i < elf.e_phnum; ++i) {
     iread(inode, elf.e_phoff + i * sizeof(ph), &ph, sizeof(ph));
     if (ph.p_type == PT_LOAD) {
       // WEEK1: Load segment to physical memory
       // TODO();
+      iread(inode, ph.p_offset, (void*)ph.p_paddr, ph.p_filesz);
+      memset((void*)(ph.p_paddr + ph.p_filesz), 0, ph.p_memsz - ph.p_filesz);
 
       // WEEK3-virtual-memory: Load segment to virtual memory
       // TODO();
