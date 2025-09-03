@@ -17,6 +17,13 @@ void init_proc() {
   pcb[0].status = RUNNING;
 
   // WEEK2: add ctx and kstack for interruption
+    /*
+    对于内核进程，首先在init_proc中初始化pcb[0].kstack = (void *)(KER_MEM - PGSIZE);，
+    也即使用内核进程物理空间的最高4096个byte作为内核栈。
+    然后将ctx指向kstack中的ctx。
+    */
+  pcb[0].kstack = (kstack_t *)(KER_MEM - PGSIZE);
+  pcb[0].ctx = &pcb[0].kstack->ctx;
   // WEEK3: add pgdir
   // WEEK5: semaphore
   // TODO();
@@ -43,6 +50,12 @@ proc_t *proc_alloc() {
       /*
         TODO: 可能的其它初始化
       */
+        /*
+          WEEK2: 对于proc_alloc这个函数，也需要初始化它的ctx与kstack。
+          这里我们假设此时用户进程使用的栈在kernel栈的下4096个字节，也就是(kstack_t *)(KER_MEM - 2 * PGSIZE)。
+        */
+        pcb[i].kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+        pcb[i].ctx = &pcb[i].kstack->ctx;
       return &pcb[i];
     }
   }
@@ -63,7 +76,9 @@ void proc_run(proc_t *proc) {
   // WEEK1: start os
   proc->status = RUNNING;
   curr = proc;
-  ((void(*)())curr->entry)();
+  // ((void(*)())curr->entry)();
+  set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  irq_iret(proc->ctx);
 }
 
 void proc_addready(proc_t *proc) {

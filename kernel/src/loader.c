@@ -4,6 +4,7 @@
 #include "loader.h"
 #include "disk.h"
 #include "fs.h"
+#include "x86/memory.h"
 #include <elf.h>
 
 uint32_t load_elf(PD *pgdir, const char *name) {
@@ -86,6 +87,10 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
   // return USR_MEM - PGSIZE + ADDR2OFF(stack_top); // change to me in WEEK3-virtual-memory
 }
 
+/*
+  这个函数用于将name这个用户程序加载到pgdir这一页目录对应的虚拟地址空间中，然后构造ctx指向的中断上下文，argv参数目前可以忽略。
+  如果成功返回0，如果失败（用户程序不存在）返回-1。
+*/
 int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
   size_t eip = load_elf(pgdir, name);
   if (eip == -1) return -1;
@@ -93,7 +98,10 @@ int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
   ctx->ds = USEL(SEG_UDATA);
   ctx->eip = eip;
   // TODO: WEEK2 init ctx->ss and esp
+  ctx->ss = USEL(SEG_UDATA);
+    // ctx->esp = load_arg(pgdir, argv);
+  ctx->esp = 0x200000-16;
   // TODO: WEEK2 load arguments
-  ctx->eflags = 0x002; // TODO: WEEK2-interrupt change me to 0x202
+  ctx->eflags = 0x202; // TODO: WEEK2-interrupt change me to 0x202
   return 0;
 }

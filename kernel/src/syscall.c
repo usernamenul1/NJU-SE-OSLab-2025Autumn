@@ -14,12 +14,12 @@ extern void *syscall_handle[NR_SYS];
 
 void do_syscall(Context *ctx) {
   // TODO: WEEK2-interrupt call specific syscall handle and set ctx register
-  int sysnum = 0;
-  uint32_t arg1 = 0;
-  uint32_t arg2 = 0;
-  uint32_t arg3 = 0;
-  uint32_t arg4 = 0;
-  uint32_t arg5 = 0;
+  int sysnum = ctx->eax;
+  uint32_t arg1 = ctx->ebx;
+  uint32_t arg2 = ctx->ecx;
+  uint32_t arg3 = ctx->edx;
+  uint32_t arg4 = ctx->esi;
+  uint32_t arg5 = ctx->edi;
   int res;
   if (sysnum < 0 || sysnum >= NR_SYS) {
     res = -1;
@@ -59,7 +59,12 @@ void sys_sleep(int ticks) {
   // TODO(); // WEEK2-interrupt
   uint32_t beg_tick = get_tick();
   while(get_tick() - beg_tick <= ticks){
-    sti(); hlt(); cli(); // chage to me in WEEK2-interrupt
+    /*
+      只需要一开始get_tick获取一下当前系统时间，然后一直等到ticks刻过去即可。
+      至于怎么等——和前面getchar一样，循环判断现在的系统时间是不是比开始时过去了ticks刻，
+      如果没有，就sti(); hlt(); cli();三连等中断睡大觉就行了。
+    */
+    sti(); hlt(); cli(); // change to me in WEEK2-interrupt
     // proc_yield(); // change to me in WEEK4-process-api
     // thread_yield();
   }

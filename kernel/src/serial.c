@@ -90,8 +90,9 @@ char getchar() {
   char ch;
 
   while ((ch = pop_front()) == 0) {
-    serial_handle();
-    // sti(); hlt(); cli(); // change to me in WEEK2-interrupt
+    // serial_handle();
+    //在当前没有字符可读时采用等待中断而非轮询的方法
+    sti(); hlt(); cli(); // change to me in WEEK2-interrupt
     // proc_yield(); // change to me in WEEK4-process-api
   }
 
