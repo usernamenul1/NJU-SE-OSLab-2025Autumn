@@ -1,5 +1,6 @@
 #include "klib.h"
 #include "cte.h"
+#include "lib.h"
 #include "sysnum.h"
 #include "vme.h"
 #include "serial.h"
@@ -73,6 +74,20 @@ void sys_sleep(int ticks) {
 
 int sys_exec(const char *path, char *const argv[]) {
   // TODO(); // WEEK2-interrupt, WEEK3-virtual-memory
+  /*
+      通过proc_t *proc = proc_curr();得到当前运行的进程，后面需要通过它的ctx中断上下文用于进入新的用户程序。
+      接着调用load_user加载用户程序到新页目录并初始化中断上下文，如果load_user返回非0代表加载失败，
+    把新页目录释放掉然后直接返回-1，代表exec失败，继续执行原程序。这个步骤的实现可以参考kernel/src/main.c里的init_user_and_go。
+      如果load_user返回0，那么代表加载成功，接下来要执行的是新的程序，因此用irq_iret和前面定义的上下文通过返回中断来进入新用户程序即可。
+      因为此时旧程序不会再被执行了，所以内核栈我们可以继续用现在的这个，不必更改。
+  */
+  proc_t *proc = proc_curr();
+  int res = load_user(NULL, proc->ctx, path, argv);
+  if(res != 0){
+    // free page directory
+    return -1;
+  }
+  irq_iret(proc->ctx);
   // DEFAULT
   printf("sys_exec is not implemented yet.");
   while(1);

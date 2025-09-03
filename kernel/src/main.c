@@ -37,6 +37,7 @@ void init_user_and_go() {
   proc_t *proc = proc_alloc();
   assert(proc);
     // 1. without args
-  assert(load_user(pgdir, proc->ctx, "sleeptest", NULL) == 0);
+    char *argv[] = {"sh1", NULL};
+  assert(load_user(pgdir, proc->ctx, "sh1", argv) == 0);
   proc_run(proc);
 }
