@@ -1,5 +1,6 @@
 #include "klib.h"
 #include "cte.h"
+#include "vme.h"
 #include "proc.h"
 
 #define PROC_NUM 64
@@ -25,6 +26,7 @@ void init_proc() {
   pcb[0].kstack = (kstack_t *)(KER_MEM - PGSIZE);
   pcb[0].ctx = &pcb[0].kstack->ctx;
   // WEEK3: add pgdir
+  pcb[0].pgdir = vm_curr();
   // WEEK5: semaphore
   // TODO();
   // Lab2-1, set status and pgdir
@@ -54,8 +56,16 @@ proc_t *proc_alloc() {
           WEEK2: 对于proc_alloc这个函数，也需要初始化它的ctx与kstack。
           这里我们假设此时用户进程使用的栈在kernel栈的下4096个字节，也就是(kstack_t *)(KER_MEM - 2 * PGSIZE)。
         */
-        pcb[i].kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+        // pcb[i].kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+        /*
+          WEEK3: 这里我们需要用kalloc为每一个进程分配独立的内核栈。
+        */
+        pcb[i].kstack = (kstack_t *)kalloc();
         pcb[i].ctx = &pcb[i].kstack->ctx;
+        /*
+          WEEK3: 初始化pgdir
+        */
+        pcb[i].pgdir = vm_alloc();
       return &pcb[i];
     }
   }
@@ -73,10 +83,17 @@ proc_t *proc_curr() {
 }
 
 void proc_run(proc_t *proc) {
-  // WEEK1: start os
+  // // WEEK1: start os
+  // proc->status = RUNNING;
+  // curr = proc;
+  // // ((void(*)())curr->entry)();
+  // set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  // irq_iret(proc->ctx);
+
+  // WEEK3: virtual memory
   proc->status = RUNNING;
   curr = proc;
-  // ((void(*)())curr->entry)();
+  set_cr3(proc->pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
   irq_iret(proc->ctx);
 }

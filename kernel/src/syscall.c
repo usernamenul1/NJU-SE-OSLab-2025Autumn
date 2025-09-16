@@ -81,12 +81,40 @@ int sys_exec(const char *path, char *const argv[]) {
       如果load_user返回0，那么代表加载成功，接下来要执行的是新的程序，因此用irq_iret和前面定义的上下文通过返回中断来进入新用户程序即可。
       因为此时旧程序不会再被执行了，所以内核栈我们可以继续用现在的这个，不必更改。
   */
+
+  /*
+    WEEK3: 然后我们需要修改sys_exec这个函数。
+    exec函数会重新分配内存来运行一个新的程序，因此首先需要vm_alloc分配一个新的页目录，并作为参数传递给load_user。
+
+    如果load_user成功，首先需要将当前进程proc_curr的pgdir设置成新的页目录pgdir，
+    然后通过set_cr3(pd_new);重新设置cr3里的当前运行页目录为pg_new。
+    如果你实现了内存回收的api，
+    你可以回收下旧的内存，没实现啥也不做也行。
+    在通过irq_iret返回之前，由于现在每个进程的内核栈kstack都是独立的，
+    因此在更新内存页目录的同时，
+    还需要通过set_tss更新内核栈，即set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);。
+    如果load_user没有成果，回收pd_new再返回-1（或者啥也不做）。
+  */
+
   proc_t *proc = proc_curr();
-  int res = load_user(NULL, proc->ctx, path, argv);
-  if(res != 0){
-    // free page directory
+  // int res = load_user(NULL, proc->ctx, path, argv);
+  PD *new_pgdir = vm_alloc();
+  if(new_pgdir == NULL){
     return -1;
   }
+  int res = load_user(new_pgdir, proc->ctx, path, argv);
+  if(res != 0){
+    // free page directory
+    vm_teardown(new_pgdir);
+    return -1;
+  }
+
+  PD *old_pgdir = proc->pgdir;
+  proc->pgdir = new_pgdir;
+  set_cr3(new_pgdir);
+  vm_teardown(old_pgdir);
+  set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);
+  
   irq_iret(proc->ctx);
   // DEFAULT
   printf("sys_exec is not implemented yet.");
@@ -94,7 +122,9 @@ int sys_exec(const char *path, char *const argv[]) {
 }
 
 int sys_getpid() {
-  TODO(); // WEEK3-virtual-memory
+  // TODO(); // WEEK3-virtual-memory
+  // 你可以通过proc_curr得到当前运行的进程pcb
+  return proc_curr()->pid;
 }
 
 int sys_gettid() {

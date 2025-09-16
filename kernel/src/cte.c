@@ -4,6 +4,7 @@
 #include "serial.h"
 #include "timer.h"
 #include "proc.h"
+#include "x86/cpu.h"
 
 static GateDesc32 idt[NR_IRQ];
 
@@ -124,6 +125,10 @@ void irq_handle(Context *ctx) {
     break;
   }
   // TODO: WEEK3-virtual-memory: page fault
+  case 14: {
+    vm_pgfault(get_cr2(), ctx->errcode);
+    break;
+  }
   // TODO: WEEK4-process-api: schedule
   default: {
     // printf("Get error irq %d\n", ctx->irq);

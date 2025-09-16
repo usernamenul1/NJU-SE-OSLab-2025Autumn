@@ -33,8 +33,8 @@ typedef struct proc {
   kstack_t *kstack;
   Context *ctx; // points to restore context for READY proc
   // WEEK3-virtual-memory
-  //PD *pgdir; 
-  //size_t brk;
+  PD *pgdir; 
+  size_t brk;
   // WEEK4-process-api
   //struct proc *parent; 
   //int child_num; 
@@ -44,8 +44,8 @@ typedef struct proc {
   //usem_t *usems[MAX_USEM];
 
 
-  //file_t *files[MAX_UFILE]; // Lab3-1
-  //inode_t *cwd; // Lab3-2
+  // file_t *files[MAX_UFILE]; // Lab3-1
+  // inode_t *cwd; // Lab3-2
 } proc_t;
 
 void init_proc();
