@@ -92,9 +92,10 @@ void kfree(void *ptr) {
   // WEEK3-virtual-memory: free a page to kernel heap
   // you can just do nothing :)
   // TODO();
-  page_t *page = (page_t*)ptr;
-  page->next = free_page_list;
-  free_page_list = page;
+
+  // page_t *page = (page_t*)ptr;
+  // page->next = free_page_list;
+  // free_page_list = page;
 }
 
 PD *vm_alloc() {
@@ -124,19 +125,20 @@ void vm_teardown(PD *pgdir) {
     因为它们不是kalloc出来的（你可以认为除了这些页表和物理页之外，其余页表和物理页都是kalloc出来的）
       最后，kfree掉pgdir，因为它也是kalloc出来的。
   */
-  for (int i = PHY_MEM / PT_SIZE; i < NR_PDE; i++) {
-    if (pgdir->pde[i].val) {
-      PT *pt = (PT*)PDE2PT(pgdir->pde[i]);
-      for (int j = 0; j < NR_PTE; j++) {
-        if (pt->pte[j].val) {
-          void *page = (void*)PTE2PG(pt->pte[j]);
-          kfree(page);
-        }
-      }
-      kfree(pt);      
-    }
-  }
-  kfree(pgdir);
+
+  // for (int i = PHY_MEM / PT_SIZE; i < NR_PDE; i++) {
+  //   if (pgdir->pde[i].val) {
+  //     PT *pt = (PT*)PDE2PT(pgdir->pde[i]);
+  //     for (int j = 0; j < NR_PTE; j++) {
+  //       if (pt->pte[j].val) {
+  //         void *page = (void*)PTE2PG(pt->pte[j]);
+  //         kfree(page);
+  //       }
+  //     }
+  //     kfree(pt);      
+  //   }
+  // }
+  // kfree(pgdir);
 }
 
 PD *vm_curr() {
@@ -247,20 +249,21 @@ void vm_unmap(PD *pgdir, size_t va, size_t len) {
     当然，正如同你可以不实现kfree一样，你也可以不实现这个函数。
     如果你打算实现这个函数，当pgdir为vm_curr()时，函数的末尾需要加一句set_cr3(vm_curr())冲刷TLB，否则可能有奇怪的bug！
   */
-  size_t start = va;
-  size_t end = va + len;
-  assert(end >= start);
-  for (size_t a = start; a < end; a += PGSIZE) {
-    PTE *pte = vm_walkpte(pgdir, a, 0);
-    if (pte && (pte->val & PTE_P)) {
-      void *page = (void*)PTE2PG(*pte);
-      kfree(page);
-      pte->val = 0;
-    }
-  }
-  if (pgdir == vm_curr()) {
-    set_cr3(vm_curr());
-  }
+
+  // size_t start = va;
+  // size_t end = va + len;
+  // assert(end >= start);
+  // for (size_t a = start; a < end; a += PGSIZE) {
+  //   PTE *pte = vm_walkpte(pgdir, a, 0);
+  //   if (pte && (pte->val & PTE_P)) {
+  //     void *page = (void*)PTE2PG(*pte);
+  //     kfree(page);
+  //     pte->val = 0;
+  //   }
+  // }
+  // if (pgdir == vm_curr()) {
+  //   set_cr3(vm_curr());
+  // }
 }
 
 void vm_copycurr(PD *pgdir) {
