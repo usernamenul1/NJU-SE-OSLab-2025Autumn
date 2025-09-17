@@ -8,6 +8,7 @@
 #include "proc.h"
 #include "timer.h"
 #include "file.h"
+#include "x86/memory.h"
 
 typedef int (*syshandle_t)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 
@@ -81,20 +82,26 @@ int sys_exec(const char *path, char *const argv[]) {
       如果load_user返回0，那么代表加载成功，接下来要执行的是新的程序，因此用irq_iret和前面定义的上下文通过返回中断来进入新用户程序即可。
       因为此时旧程序不会再被执行了，所以内核栈我们可以继续用现在的这个，不必更改。
   */
-  proc_t *proc = proc_curr();
-  int res = load_user(NULL, proc->ctx, path, argv);
-  if(res != 0){
+  PD *pgdir = vm_alloc();
+  Context ctx;
+  if(load_user(pgdir, &ctx, path, argv)!=0){
     // free page directory
     return -1;
   }
-  irq_iret(proc->ctx);
+  proc_t *proc = proc_curr();
+  proc->pgdir = pgdir;
+
+  set_cr3(proc->pgdir);
+
+  irq_iret(&ctx);
   // DEFAULT
   printf("sys_exec is not implemented yet.");
   while(1);
 }
 
 int sys_getpid() {
-  TODO(); // WEEK3-virtual-memory
+  // TODO(); // WEEK3-virtual-memory
+  return proc_curr()->pid;
 }
 
 int sys_gettid() {

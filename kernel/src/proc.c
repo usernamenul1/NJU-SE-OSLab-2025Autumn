@@ -1,5 +1,6 @@
 #include "klib.h"
 #include "cte.h"
+#include "vme.h"
 #include "proc.h"
 
 #define PROC_NUM 64
@@ -11,20 +12,12 @@ static proc_t *curr = &pcb[0];
 
 void init_proc() {
   // WEEK1: init proc status
-  /*
-    将pcb[0]的status设置为RUNNING
-  */
   pcb[0].status = RUNNING;
-
   // WEEK2: add ctx and kstack for interruption
-    /*
-    对于内核进程，首先在init_proc中初始化pcb[0].kstack = (void *)(KER_MEM - PGSIZE);，
-    也即使用内核进程物理空间的最高4096个byte作为内核栈。
-    然后将ctx指向kstack中的ctx。
-    */
-  pcb[0].kstack = (kstack_t *)(KER_MEM - PGSIZE);
-  pcb[0].ctx = &pcb[0].kstack->ctx;
+  pcb[0].kstack = (void *)(KER_MEM - PGSIZE);
+  // pcb[0].ctx = &pcb[0].kstack->ctx;
   // WEEK3: add pgdir
+  pcb[0].pgdir = vm_curr();
   // WEEK5: semaphore
   // TODO();
   // Lab2-1, set status and pgdir
@@ -34,28 +27,13 @@ void init_proc() {
 
 proc_t *proc_alloc() {
   // WEEK1: alloc a new proc, find a unused pcb from pcb[1..PROC_NUM-1], return NULL if no such one
-  /*
-  这个函数是用来从pcb中找一个空闲（status==UNUSED）的PCB，然后做一些基本的初始化再返回指向它的指针。
-  找空闲PCB直接采用遍历整个pcb的方法即可，因为pcb[0]上面说了对应操作系统启动时的”内核进程“，所以可以从pcb[1]开始遍历，如果没有空闲的PCB，直接返回NULL。
-  找到之后对其进行一些初始化，注意由于PCB可能会被回收后重复利用，因此你不能假设你找到的PCB的所有成员都有初值0，最好事无巨细地初始化其所有成员。
-  我们定义了一个全局变量next_pid，代表下一个进程的PID，所以你找到的这个PCB的pid应该设为它，然后自增next_pid（按照规范PID是具有最大值的，比如Linux是32767，达到了这个值的下一个PID应该回到1，不过我们这个玩具OS并不会创造那么多进程，所以你只自增也没事）。
-  然后status设为UNINIT，代表这个PCB不是空的，但因为没有初始化完毕所以不能执行对应的进程。
-  在未来，我们可能会给PCB增加更多的成员，届时你需要修改这个函数以初始化新的成员。
-  既然有分配，那么就需要有进程的回收，不过既然我们现在还没有实现啥需要分配的资源，这个回收的函数proc_free就暂时放着好了，后面再写。
-  */
   for (int i = 1; i < PROC_NUM; i++) {
     if (pcb[i].status == UNUSED) {
       pcb[i].pid = next_pid++;
       pcb[i].status = UNINIT;
-      /*
-        TODO: 可能的其它初始化
-      */
-        /*
-          WEEK2: 对于proc_alloc这个函数，也需要初始化它的ctx与kstack。
-          这里我们假设此时用户进程使用的栈在kernel栈的下4096个字节，也就是(kstack_t *)(KER_MEM - 2 * PGSIZE)。
-        */
-        pcb[i].kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
-        pcb[i].ctx = &pcb[i].kstack->ctx;
+      pcb[i].kstack = kalloc();
+      pcb[i].ctx = &pcb[i].kstack->ctx;
+      pcb[i].pgdir = vm_alloc();
       return &pcb[i];
     }
   }
@@ -73,10 +51,17 @@ proc_t *proc_curr() {
 }
 
 void proc_run(proc_t *proc) {
-  // WEEK1: start os
+  // // WEEK1: start os
+  // proc->status = RUNNING;
+  // curr = proc;
+  // // ((void(*)())curr->entry)();
+  // set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  // irq_iret(proc->ctx);
+
+  // WEEK3: virtual memory
   proc->status = RUNNING;
   curr = proc;
-  // ((void(*)())curr->entry)();
+  set_cr3(proc->pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
   irq_iret(proc->ctx);
 }

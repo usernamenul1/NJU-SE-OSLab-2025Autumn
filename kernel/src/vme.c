@@ -1,6 +1,8 @@
 #include "klib.h"
 #include "vme.h"
 #include "proc.h"
+#include "x86/memory.h"
+#include <string.h>
 
 static TSS32 tss;
 
@@ -21,6 +23,14 @@ void set_tss(uint32_t ss0, uint32_t esp0) {
 }
 
 static PT kpt[PHY_MEM / PT_SIZE] __attribute__((used));
+static PD kpd;
+
+typedef union free_page {
+  union free_page *next;
+  char buf[PGSIZE];
+} page_t;
+
+page_t *free_page_list;
 
 // WEEK3-virtual-memory
 
@@ -34,15 +44,32 @@ void init_page() {
 
 
   // WEEK3-virtual-memory: init kpd and kpt, identity mapping of [0 (or 4096), PHY_MEM)
-  TODO();
+  // TODO();
+  for(int i = 0; i < PHY_MEM / PT_SIZE; i++) {
+    kpd.pde[i].val = MAKE_PDE(&kpt[i], PTE_P | PTE_W);
+    for(int j = 0; j < NR_PTE; j++) {
+      kpt[i].pte[j].val = MAKE_PTE((i << DIR_SHIFT) | (j << TBL_SHIFT), PTE_P | PTE_W);
+    }
+  }
+  kpt[0].pte[0].val = 0;
+  set_cr3(&kpd);
+  set_cr0(get_cr0() | CR0_PG);
+
 
   // WEEK3-virtual-memory: init free memory at [KER_MEM, PHY_MEM), a heap for kernel
-  TODO();
+  // TODO();
+
+  free_page_list=(void*)KER_MEM;
 }
 
 void *kalloc() {
   // WEEK3-virtual-memory: alloc a page from kernel heap, abort when heap empty
-  TODO();
+  // TODO();
+  if(free_page_list==NULL || (uint32_t)free_page_list>=PHY_MEM) panic("out of memory");
+  page_t *page=free_page_list;
+  memset(page,0,PGSIZE);
+  free_page_list = (void*)((uint32_t)free_page_list + PGSIZE);
+  return page;
 }
 
 void kfree(void *ptr) {
@@ -53,7 +80,15 @@ void kfree(void *ptr) {
 
 PD *vm_alloc() {
   // WEEK3-virtual-memory: alloc a new pgdir, map memory under PHY_MEM identityly
-  TODO();
+  // TODO();
+  PD *pgdir = (PD*)kalloc();
+  if(!pgdir) return NULL;
+  for(int i=0; i < PHY_MEM / PT_SIZE; ++i){
+    pgdir->pde[i].val=MAKE_PDE(&kpt[i], PTE_P | PTE_W);
+  }
+  for(int i=PHY_MEM / PT_SIZE;i<NR_PDE;++i)
+    pgdir->pde[i].val=0;
+  return pgdir;
 }
 
 void vm_teardown(PD *pgdir) {
@@ -72,14 +107,31 @@ PTE *vm_walkpte(PD *pgdir, size_t va, int prot) {
   // if not exist (PDE of va is empty) and !(prot&1), return NULL
   // remember to let pde's prot |= prot, but not pte
   assert((prot & ~7) == 0);
-  TODO();
+  // TODO();
+  PDE *pde = &pgdir->pde[ADDR2DIR(va)];
+  if(pde->present == 0){
+    if(prot != 0) {
+      PT *pt = (PT*)kalloc();
+      memset(pt, 0, sizeof(PT));
+      pde->val = MAKE_PDE(pt, prot);
+      return &pt->pte[ADDR2TBL(va)];
+    }
+    return NULL;
+  }
+  PT *pt = PDE2PT(*pde);
+  return &pt->pte[ADDR2TBL(va)];
 }
 
 void *vm_walk(PD *pgdir, size_t va, int prot) {
   // WEEK3-virtual-memory: translate va to pa
   // if prot&1 and prot voilation ((pte->val & prot & 7) != prot), call vm_pgfault
   // if va is not mapped and !(prot&1), return NULL
-  TODO();
+  // TODO();
+
+  PTE* pte=vm_walkpte(pgdir,va,prot);
+  void *page = PTE2PG(*pte); 
+  void *pa = (void*)((uint32_t)page | ADDR2OFF(va));
+  return pa;
 }
 
 void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
@@ -91,7 +143,17 @@ void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
   size_t end = PAGE_UP(va + len);
   assert(end >= start);
 
-  TODO();
+  for(size_t addr = start; addr < end; addr += PGSIZE) {
+    PTE *pte = vm_walkpte(pgdir, addr, prot);
+    if(!pte) panic("vm_map: out of memory");
+    if(pte->present == 0){
+      void *page = kalloc();
+      pte->val = MAKE_PTE((size_t)page, prot);
+    } else {
+      pte->val |= prot;
+    }
+  }
+  // TODO();
 }
 
 void vm_unmap(PD *pgdir, size_t va, size_t len) {

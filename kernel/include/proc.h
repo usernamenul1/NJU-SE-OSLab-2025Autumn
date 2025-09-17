@@ -33,7 +33,7 @@ typedef struct proc {
   kstack_t *kstack;
   Context *ctx; // points to restore context for READY proc
   // WEEK3-virtual-memory
-  //PD *pgdir; 
+  PD *pgdir; 
   //size_t brk;
   // WEEK4-process-api
   //struct proc *parent; 
