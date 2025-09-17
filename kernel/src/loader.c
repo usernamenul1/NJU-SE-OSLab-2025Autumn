@@ -63,7 +63,7 @@ uint32_t load_elf(PD *pgdir, const char *name) {
       */
       vm_map(pgdir, ph.p_vaddr, ph.p_memsz, ph.p_flags & PF_W ? 7 : 5);
       iread(inode, ph.p_offset, (void*)ph.p_vaddr, ph.p_filesz);
-      memset((void*)(ph.p_vaddr + ph.p_filesz), 0, ph.p_memsz - ph.p_filesz);
+      if(ph.p_memsz > ph.p_filesz) memset((void*)(ph.p_vaddr + ph.p_filesz), 0, ph.p_memsz - ph.p_filesz);
     }
   }
   

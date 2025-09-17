@@ -66,6 +66,7 @@ proc_t *proc_alloc() {
           WEEK3: 初始化pgdir
         */
         pcb[i].pgdir = vm_alloc();
+        pcb[i].brk = 0;
       return &pcb[i];
     }
   }

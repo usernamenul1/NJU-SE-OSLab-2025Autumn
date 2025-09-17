@@ -95,27 +95,17 @@ int sys_exec(const char *path, char *const argv[]) {
     还需要通过set_tss更新内核栈，即set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);。
     如果load_user没有成果，回收pd_new再返回-1（或者啥也不做）。
   */
-
+  PD *pgdir = vm_alloc();
   proc_t *proc = proc_curr();
-  // int res = load_user(NULL, proc->ctx, path, argv);
-  PD *new_pgdir = vm_alloc();
-  if(new_pgdir == NULL){
+  if (load_user(pgdir, proc->ctx, path, argv) != 0) {
+    // vm_teardown(pgdir);
     return -1;
   }
-  int res = load_user(new_pgdir, proc->ctx, path, argv);
-  if(res != 0){
-    // free page directory
-    vm_teardown(new_pgdir);
-    return -1;
-  }
-
-  PD *old_pgdir = proc->pgdir;
-  proc->pgdir = new_pgdir;
-  set_cr3(new_pgdir);
-  vm_teardown(old_pgdir);
+  proc->pgdir = pgdir;
+  set_cr3(pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);
-  
   irq_iret(proc->ctx);
+  
   // DEFAULT
   printf("sys_exec is not implemented yet.");
   while(1);

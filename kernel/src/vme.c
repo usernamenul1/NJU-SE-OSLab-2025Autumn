@@ -44,7 +44,6 @@ void init_page() {
   // WEEK3-virtual-memory: init kpd and kpt, identity mapping of [0 (or 4096), PHY_MEM)
   // TODO();
   /*
-      有了kpd和kpt，我们就能建立映射了。
       具体地，把kpd的第i个PDE对应到kpt[i]这个页表（可以使用MAKE_PDE这个宏，注意等号左边必须是一个PDE的val字段，宏第一个参数必须是页表的地址），
     权限设成1或者3都行（毕竟内核态不检查R/W位）……7也勉强行吧，虽然不太建议。
       然后，kpt[i]这个页表的第j个PTE（注意一个页表有NR_PTE即1024个PTE），
@@ -71,21 +70,39 @@ void init_page() {
     我们只需要在init_page里把空闲页（[KER_MEM, PHY_MEM)之间的物理页）都加入free_page_list这个链表，即可完成对这个数据结构的初始化
   */
   // TODO();
-  free_page_list = NULL;
-  for (size_t pa = KER_MEM; pa + PGSIZE <= PHY_MEM; pa += PGSIZE) {
-    kfree((void*)pa);
-  }
+  free_page_list =  (void*)(KER_MEM);
+
+  // free_page_list = NULL;
+  // for (size_t pa = KER_MEM; pa + PGSIZE <= PHY_MEM; pa += PGSIZE) {
+  //   page_t *page = (page_t*)pa;
+  //   page->next = free_page_list;
+  //   free_page_list = page;
+  // }
+  
+  // page_t* p = free_page_list;
+  // while (p) {
+  //   printf("free page: %p\n", p);
+  //   p = p->next;
+  // } 
 }
 
 void *kalloc() {
   // WEEK3-virtual-memory: alloc a page from kernel heap, abort when heap empty
-  // TODO();
-  if (free_page_list == NULL) {
+  // // TODO();
+  // if (free_page_list == NULL) {
+  //   panic("out of memory");
+  // }
+  // page_t *page = free_page_list;
+  // // printf("free_page_list: %p\n, next: %p\n", free_page_list, free_page_list ? free_page_list->next : NULL);
+  // free_page_list = free_page_list->next;
+  // // printf("kalloc: %p\n", page);
+  // return (void*)page;
+  if ((size_t)free_page_list >= PHY_MEM) {
     panic("out of memory");
   }
-  page_t *page = free_page_list;
-  free_page_list = free_page_list->next;
-  return (void*)page;
+  memset(free_page_list, 0, PGSIZE);
+  free_page_list = (void*)((size_t)free_page_list + PGSIZE);
+  return (void*)((size_t)free_page_list - PGSIZE);
 }
 
 void kfree(void *ptr) {
@@ -163,25 +180,17 @@ PTE *vm_walkpte(PD *pgdir, size_t va, int prot) {
     注意这个函数的返回值可能是NULL（仅当prot为0时），可能指向无效的PTE（有效位为0），可能指向有效的PTE；前两种表示这个地址并没有在pgdir这一页目录上被映射
   */
   PDE *pde = &pgdir->pde[ADDR2DIR(va)];
-  if (!(pde->val & PTE_P)) {
-    if (prot & 1) {
+  if(pde->present == 0){
+    if(prot!=0){
       PT *pt = (PT*)kalloc();
-      memset(pt, 0, sizeof(PT));
-      pde->val = MAKE_PDE(pt, prot | PTE_P);
-    } else {
+      pde->val = MAKE_PDE(pt, prot);
+      return &pt->pte[ADDR2OFF(va)];
+    }else{
       return NULL;
     }
   }
 
   PTE *pte = &PDE2PT(*pde)->pte[ADDR2OFF(va)];
-  if (!(pte->val & PTE_P)) {
-    if (prot & 1) {
-      pte->val = MAKE_PTE(kalloc(), prot | PTE_P);
-    } else {
-      return NULL;
-    }
-  }
-
   return pte;
 }
 
@@ -200,9 +209,10 @@ void *vm_walk(PD *pgdir, size_t va, int prot) {
   if (pte == NULL) return NULL;
   if (!(pte->val & PTE_P)) return NULL;
   if ((prot & 7) && ((pte->val & prot & 7) != (prot & 7))) {
+    printf("vm_walk: prot violation for va = 0x%p, pte->val = 0x%p, prot = 0x%p\n", va, pte->val, prot);
     vm_pgfault(va, 0);
   }
-  return PTE2PG(*pte) + ADDR2OFF(va);
+  return (void*)((uint32_t)PTE2PG(*pte) | ADDR2OFF(va));
 }
 
 void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
@@ -226,10 +236,12 @@ void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
   for (size_t a = start; a < end; a += PGSIZE) {
     PTE *pte = vm_walkpte(pgdir, a, prot);
     if (pte == NULL) {
+      // printf("vm_map: vm_walkpte returned NULL for va = 0x%p\n", a);
       panic("vm_map: vm_walkpte returned NULL");
     }
-    if (!(pte->val & PTE_P)) {
-      pte->val = MAKE_PTE(kalloc(), prot | PTE_P);
+    if(pte->present == 0){
+      void *page = kalloc();
+      pte->val = MAKE_PTE(page, prot);
     } else {
       pte->val |= prot;
     }
