@@ -34,7 +34,7 @@ typedef struct proc {
   Context *ctx; // points to restore context for READY proc
   // WEEK3-virtual-memory
   PD *pgdir; 
-  //size_t brk;
+  size_t brk;
   // WEEK4-process-api
   //struct proc *parent; 
   //int child_num; 
