@@ -97,12 +97,15 @@ int sys_exec(const char *path, char *const argv[]) {
   Context ctx;
   if(load_user(pgdir, &ctx, path, argv)!=0){
     // free page directory
+    vm_teardown(pgdir);
     return -1;
   }
   proc_t *proc = proc_curr();
   proc->pgdir = pgdir;
-
+  
+  PD* oldpgdir = vm_curr();
   set_cr3(proc->pgdir);
+  vm_teardown(oldpgdir);
 
   irq_iret(&ctx);
   // DEFAULT

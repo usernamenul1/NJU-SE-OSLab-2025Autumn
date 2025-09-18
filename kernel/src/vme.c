@@ -58,8 +58,12 @@ void init_page() {
 
   // WEEK3-virtual-memory: init free memory at [KER_MEM, PHY_MEM), a heap for kernel
   // TODO();
-
-  free_page_list=(void*)KER_MEM;
+  free_page_list = (void*) PHY_MEM - PGSIZE;
+  for(size_t addr = PHY_MEM - PGSIZE; addr >= KER_MEM; addr -= PGSIZE) {
+    page_t *page = (page_t*)addr;
+    page->next = free_page_list;
+    free_page_list = page;
+  }
 }
 
 void *kalloc() {
@@ -67,8 +71,8 @@ void *kalloc() {
   // TODO();
   if(free_page_list==NULL || (uint32_t)free_page_list>=PHY_MEM) panic("out of memory");
   page_t *page=free_page_list;
+  free_page_list = free_page_list->next;
   memset(page,0,PGSIZE);
-  free_page_list = (void*)((uint32_t)free_page_list + PGSIZE);
   return page;
 }
 
@@ -76,6 +80,10 @@ void kfree(void *ptr) {
   // WEEK3-virtual-memory: free a page to kernel heap
   // you can just do nothing :)
   // TODO();
+  if(ptr==NULL || (uint32_t)ptr< KER_MEM || (uint32_t)ptr>=PHY_MEM) panic("kfree");
+  page_t *page=(page_t*)ptr;
+  page->next=free_page_list;
+  free_page_list=page;
 }
 
 PD *vm_alloc() {
@@ -95,6 +103,23 @@ void vm_teardown(PD *pgdir) {
   // WEEK3-virtual-memory: free all pages mapping above PHY_MEM in pgdir, then free itself
   // you can just do nothing :)
   //TODO();
+  //把pgdir这一页目录下下辖的所有页表，和所映射到的所有物理页全部kfree。
+// 但是，前32个PDE对应的页表（即kpt）及其映射的物理页（即[0, PHY_MEM)）不要kfree，因为它们不是kalloc出来的（你可以认为除了这些页表和物理页之外，其余页表和物理页都是kalloc出来的）
+// 最后，kfree掉pgdir，因为它也是kalloc出来的。
+  for(int i=PHY_MEM / PT_SIZE;i<NR_PDE;++i){
+    PDE pde=pgdir->pde[i];
+    if(pde.present){
+      PT *pt=PDE2PT(pde);
+      for(int j=0;j<NR_PTE;++j){
+        PTE pte=pt->pte[j];
+        if(pte.present){
+          kfree(PTE2PG(pte));
+        }
+      }
+      kfree(pt);
+    }
+  }
+  kfree(pgdir);
 }
 
 PD *vm_curr() {
@@ -162,6 +187,25 @@ void vm_unmap(PD *pgdir, size_t va, size_t len) {
   //assert(ADDR2OFF(va) == 0);
   //assert(ADDR2OFF(len) == 0);
   //TODO();
+
+  //在pgdir这一页目录下，取消[va, va+len)这一范围的映射，并且kfree掉它们映射的物理页。
+  // 可以认为va一定不低于PHY_MEM（即它对应的页表和物理页如果存在一定是kalloc出来的），同时va和len一定是按页对齐的。
+  // 如果其中包含没有被映射的虚拟页，直接略过即可。
+  // 当然，正如同你可以不实现kfree一样，你也可以不实现这个函数。
+  // 如果你打算实现这个函数，当pgdir为vm_curr()时，函数的末尾需要加一句set_cr3(vm_curr())冲刷TLB，否则可能有奇怪的bug！
+
+  size_t start = PAGE_DOWN(va);
+  size_t end = PAGE_UP(va + len);
+  assert(end >= start);
+  for(size_t addr = start; addr < end; addr += PGSIZE) {
+    PTE *pte = vm_walkpte(pgdir, addr, 0);
+    if(!pte) continue;
+    if(pte->present == 1){
+      kfree(PTE2PG(*pte));
+      pte->val = 0;
+    }
+  }
+  if(pgdir == vm_curr()) set_cr3(vm_curr());
 }
 
 void vm_copycurr(PD *pgdir) {
