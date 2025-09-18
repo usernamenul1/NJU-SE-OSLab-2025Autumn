@@ -50,6 +50,7 @@ uint32_t load_elf(PD *pgdir, const char *name) {
 #define MAX_ARGS_NUM 31
 
 uint32_t load_arg(PD *pgdir, char *const argv[]) {
+  // printf("%s", argv[0]);
   // WEEK2: Load argv to user stack directly in physical address
   // char *stack_top = (char *)(KER_MEM - 2 * PGSIZE); // (char*)vm_walk(pgdir, USR_MEM - PGSIZE, 7) + PGSIZE;
   char *stack_top = (char*)vm_walk(pgdir, USR_MEM - PGSIZE, 7) + PGSIZE; // change to me in WEEK3-virtual-memory
@@ -81,12 +82,12 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
 
   // WEEK2-interrupt: push the address of the argv array as argument for _start
   // TODO();
-  stack_top -= sizeof(size_t);
-  *(size_t*)stack_top = (uint32_t)argv_va;
+  // stack_top -= sizeof(size_t);
+  // *(size_t*)stack_top = (uint32_t)argv_va;
    
   // WEEK3-virtual-memory: start virtual memory mechanism
   stack_top -= sizeof(size_t);
-  *(size_t*)stack_top = USR_MEM - PGSIZE + ADDR2OFF(stack_top);
+  *(size_t*)stack_top = USR_MEM - PGSIZE + ADDR2OFF(stack_top + sizeof(size_t));
 
   // push argc as argument for _start
   stack_top -= sizeof(size_t);
