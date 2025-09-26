@@ -46,8 +46,21 @@ proc_t *proc_alloc() {
 
 void proc_free(proc_t *proc) {
   // WEEK3-virtual-memory: free proc's pgdir and kstack and mark it UNUSED
-
-  TODO();
+  // TODO();
+  /*
+  proc_free的内容非常简单，恰与proc_alloc这个函数相反，就是一一将进程的资源还回去。
+  首先将status设置成UNUSED；然后回收内存（vm_teardown）并将pgdir设置成NULL；
+  kstack和ctx分别初始化为NULL；pid设为-1，brk设为0。
+  当然，你如果怕麻烦，status设置成UNUSED其实应该就可以。
+  */
+  proc->status = UNUSED;
+  vm_teardown(proc->pgdir);
+  proc->pgdir = NULL;
+  kfree(proc->kstack);
+  proc->kstack = NULL;
+  proc->ctx = NULL;
+  proc->pid = -1;
+  proc->brk = 0;
 }
 
 proc_t *proc_curr() {
@@ -98,7 +111,7 @@ void proc_copycurr(proc_t *proc) {
   assert(proc->status == UNINIT);
   vm_copycurr(proc->pgdir);
   proc->brk = curr->brk;
-  *(proc->ctx) = *(curr->ctx);
+  proc->kstack->ctx = curr->kstack->ctx;
   proc->ctx->eax = 0;
   proc->parent = curr;
   curr->child_num++;
@@ -110,17 +123,29 @@ void proc_copycurr(proc_t *proc) {
 
 void proc_makezombie(proc_t *proc, int exitcode) {
   // WEEK4-process-api: mark proc ZOMBIE and record exitcode, set children's parent to NULL
-
+  proc->status = ZOMBIE;
+  proc->exit_code = exitcode;
+  for (int i = 1; i < PROC_NUM; i++) {
+    if (pcb[i].parent == proc) {
+      pcb[i].parent = NULL;
+    }
+  }
   // WEEK5-semaphore: release parent's semaphore
 
   // Lab3-1: close opened files
   // Lab3-2: close cwd
-  TODO();
+  // TODO();
 }
 
 proc_t *proc_findzombie(proc_t *proc) {
   // WEEK4-process-api: find a ZOMBIE whose parent is proc, return NULL if none
-  TODO();
+  // TODO();
+  for (int i = 1; i < PROC_NUM; i++) {
+    if (pcb[i].status == ZOMBIE && pcb[i].parent == proc) {
+      return &pcb[i];
+    }
+  }
+  return NULL;
 }
 
 void proc_block() {
@@ -163,12 +188,12 @@ void schedule(Context *ctx) {
     设置当前进程为这个要切换到的进程、再通过irq_iret中断返回进入这个要切换到的进程即可，至此，一次进程切换就结束了；
   */
   curr->ctx = ctx;
-  int cur_index = curr - pcb;
-  for (int i = 1; i <= PROC_NUM; i++) {
-    int next_index = (cur_index + i) % PROC_NUM;
-    if (pcb[next_index].status == READY) {
-      proc_run(&pcb[next_index]);
-      break;
+  int start = (curr - pcb + 1) % PROC_NUM;
+  for (int i = 0; i < PROC_NUM; i++) {
+    int idx = (start + i) % PROC_NUM;
+    if (pcb[idx].status == READY) {
+      proc_run(&pcb[idx]);
+      return;
     }
   }
   assert(0);
