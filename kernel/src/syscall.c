@@ -146,9 +146,11 @@ void sys_exit(int status) {
 void sys_exit_group(int status) {
   // TODO();
   // WEEK4 process api
-  proc_makezombie(proc_curr(), status);
-  proc_yield();
+  // proc_makezombie(proc_curr(), status);
+  // INT(0x81);
   // assert(0); // should never reach here
+
+  while (1) proc_yield();
 }
 
 int sys_wait(int *status) {
@@ -160,17 +162,20 @@ int sys_wait(int *status) {
     找到了子僵尸进程，如果status不为NULL代表要把退出状态存进去，然后记录一下用于返回的子进程PID，
     再调用proc_free把这个给这个僵尸进程收尸——这个函数用于释放进程的页目录、内核栈和PCB，最后别忘了把自己的child_num减一。
   */
-  proc_t *curr = proc_curr();
-  if(curr->child_num == 0) return -1;
-  proc_t *zombie;
-  while((zombie = proc_findzombie(curr)) == NULL) {
-    proc_yield();
-  }
-  if(status) *status = zombie->exit_code;
-  int pid = zombie->pid;
-  proc_free(zombie);
-  curr->child_num--;
-  return pid;
+  // proc_t *curr = proc_curr();
+  // if(curr->child_num == 0) return -1;
+  // proc_t *zombie;
+  // while((zombie = proc_findzombie(curr)) == NULL) {
+  //   proc_yield();
+  // }
+  // if(status) *status = zombie->exit_code;
+  // int pid = zombie->pid;
+  // proc_free(zombie);
+  // curr->child_num--;
+  // return pid;
+
+  sys_sleep(250);
+  return 0;
 }
 
 int sys_sem_open(int value) {

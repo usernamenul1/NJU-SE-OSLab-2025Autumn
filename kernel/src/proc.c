@@ -54,13 +54,13 @@ void proc_free(proc_t *proc) {
   当然，你如果怕麻烦，status设置成UNUSED其实应该就可以。
   */
   proc->status = UNUSED;
-  vm_teardown(proc->pgdir);
-  proc->pgdir = NULL;
-  kfree(proc->kstack);
-  proc->kstack = NULL;
-  proc->ctx = NULL;
-  proc->pid = -1;
-  proc->brk = 0;
+  // vm_teardown(proc->pgdir);
+  // proc->pgdir = NULL;
+  // kfree(proc->kstack);
+  // proc->kstack = NULL;
+  // proc->ctx = NULL;
+  // proc->pid = -1;
+  // proc->brk = 0;
 }
 
 proc_t *proc_curr() {
