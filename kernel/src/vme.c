@@ -210,7 +210,20 @@ void vm_unmap(PD *pgdir, size_t va, size_t len) {
 
 void vm_copycurr(PD *pgdir) {
   // WEEK4-process-api: copy memory mapped in curr pd to pgdir
-  TODO();
+  // TODO();
+  /*
+    因为我们的用户程序用的虚拟地址空间在PHY_MEM以上，而栈在USR_MEM以下，所以用户程序的虚拟地址空间范围是[PHY_MEM, USR_MEM)，你只需要遍历这个范围内的虚拟页，用vm_walkpte尝试在当前页目录中找这个虚拟页对应的PTE，如果PTE存在且有效的话（即这个虚拟地址在当前页目录中存在映射），代表这一页需要复制并在pgdir中添加映射。
+复制的时候，首先调用vm_map添加这一虚拟页在pgdir中的映射，然后用vm_walk或vm_walkpte查出其在pgdir中映射到的物理页，接着调用memcpy把原来虚拟页的内容复制到这一新物理页即可，注意这一页在当前页目录中的权限和在pgdir中的权限应该一致。
+  */
+  for(size_t addr = PHY_MEM; addr < USR_MEM; addr += PGSIZE) {
+    PTE *old_pte = vm_walkpte(vm_curr(), addr, 0);
+    if(old_pte && old_pte->present == 1){
+      int prot = old_pte->val & 7;
+      vm_map(pgdir, addr, PGSIZE, prot);
+      PTE *new_pte = vm_walkpte(pgdir, addr, 0);
+      memcpy(PTE2PG(*new_pte), PTE2PG(*old_pte), PGSIZE);
+    }
+  }
 }
 
 void vm_pgfault(size_t va, int errcode) {

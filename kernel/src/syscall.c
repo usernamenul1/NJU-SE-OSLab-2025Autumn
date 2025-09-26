@@ -77,8 +77,8 @@ void sys_sleep(int ticks) {
       至于怎么等——和前面getchar一样，循环判断现在的系统时间是不是比开始时过去了ticks刻，
       如果没有，就sti(); hlt(); cli();三连等中断睡大觉就行了。
     */
-    sti(); hlt(); cli(); // change to me in WEEK2-interrupt
-    // proc_yield(); // change to me in WEEK4-process-api
+    // sti(); hlt(); cli(); // change to me in WEEK2-interrupt
+    proc_yield(); // change to me in WEEK4-process-api
     // thread_yield();
   }
   return;
@@ -127,7 +127,16 @@ void sys_yield() {
 }
 
 int sys_fork() {
-  TODO(); // WEEK4-process-api
+  // TODO(); // WEEK4-process-api
+  /*
+      fork系统调用对应的处理函数是kernel/src/syscall.c中的sys_fork函数，既然要创建新进程，所以首先就是proc_alloc一个PCB，如果没有空闲的PCB，代表fork失败，返回-1。
+    如果找到了，就调用proc_copycurr复制当前进程的状态，然后调用proc_addready把这个子进程标记为READY使其可以被调度到，最后返回这个进程的PID作为父进程系统调用的返回值即可。
+  */
+  proc_t *child = proc_alloc();
+  if(!child) return -1;
+  proc_copycurr(child);
+  proc_addready(child);
+  return child->pid;
 }
 
 void sys_exit(int status) {
@@ -135,12 +144,15 @@ void sys_exit(int status) {
 }
 
 void sys_exit_group(int status) {
-  TODO();
+  // TODO();
   // WEEK4 process api
+  while (1) proc_yield();
 }
 
 int sys_wait(int *status) {
-  TODO(); // WEEK4 process api
+  // TODO(); // WEEK4 process api
+  // sys_sleep(1);
+  return 0;
 }
 
 int sys_sem_open(int value) {

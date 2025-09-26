@@ -46,6 +46,10 @@ void init_user_and_go() {
   assert(proc);
   char *argv[] = {"sh1", NULL}; 
   assert(load_user(proc->pgdir, proc->ctx, "sh1", argv) == 0); 
-  proc_run(proc);
+  proc_addready(proc);
+  // proc_run(proc);
+  // while (1) proc_yield();
 
+  sti();
+  while (1) ;
 }

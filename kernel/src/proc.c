@@ -34,6 +34,10 @@ proc_t *proc_alloc() {
       pcb[i].kstack = kalloc();
       pcb[i].ctx = &pcb[i].kstack->ctx;
       pcb[i].pgdir = vm_alloc();
+      pcb[i].brk = 0;
+      pcb[i].parent = NULL;
+      pcb[i].child_num = 0;
+      // pcb[i].exit_code = 0;
       return &pcb[i];
     }
   }
@@ -68,7 +72,8 @@ void proc_run(proc_t *proc) {
 
 void proc_addready(proc_t *proc) {
   // WEEK4-process-api: mark proc READY
-  TODO();
+  // TODO();
+  proc->status = READY;
 }
 
 void proc_yield() {
@@ -79,6 +84,24 @@ void proc_yield() {
 
 void proc_copycurr(proc_t *proc) {
   // WEEK4-process-api: copy curr proc
+  /*
+      这个函数位于kernel/src/proc.c，用途是复制当前进程的地址空间和上下文的状态到proc这个进程中。
+    调用时要求proc是刚proc_alloc出来，还没进一步初始化的PCB。
+    对于地址空间，直接调用vm_copycurr就行了；brk也是直接复制就行。
+    问题在于“返回用户态的上下文”这个东西在哪，要回答这个问题，我们需要注意到一个有趣的事实：fork是一个系统调用，
+    系统调用是用户态到内核态的中断，而用户态到内核态的中断所保存的上下文——一定在内核栈的栈顶，就是kstack_t里的ctx成员。
+    所以问题就简单了，我们只需要把当前进程内核栈栈顶的中断上下文复制给proc的内核栈栈顶的中断上下文即可（结构体整体复制可以直接用等号也可以memcpy），
+    而proc是刚proc_alloc出来的，它PCB中的ctx指针也恰好指在这个位置，所以未来切换到这个进程时中断返回所用的上下文也正好就是这个。
+    复制完后，别忘了把proc的中断上下文中的EAX改为0，这是它系统调用的返回值，而父进程系统调用的返回值我们按照一般系统调用的流程设置就行，现在不用管。
+    最后别忘了把proc的父进程设为当前进程，以及自增当前进程PCB里记录的子进程数量。
+  */
+  assert(proc->status == UNINIT);
+  vm_copycurr(proc->pgdir);
+  proc->brk = curr->brk;
+  *(proc->ctx) = *(curr->ctx);
+  proc->ctx->eax = 0;
+  proc->parent = curr;
+  curr->child_num++;
   // WEEK5-semaphore: dup opened usems
   // Lab3-1: dup opened files
   // Lab3-2: dup cwd
@@ -128,5 +151,25 @@ file_t *proc_getfile(proc_t *proc, int fd) {
 
 void schedule(Context *ctx) {
   // WEEK4-process-api: save ctx to curr->ctx, then find a READY proc and run it
-  TODO();
+  // TODO();
+  /*
+    这个函数首先应该将传进来的ctx记录在当前进程PCB的ctx成员——即记录保存当前进程状态的中断上下文的位置，
+    而PCB的ctx成员前面我们解释说是这个进程的”入口“，所以记录在这里是合理合法的；
+    然后就是遍历pcb找一个status是READY，即可以切换到的进程。不过遍历的时候要注意一下，不能从pcb的开头遍历，
+    因为这样会让整个操作系统只会在最前面两个进程相互切换，应该从当前进程在pcb的下一个位置开始循环遍历整个数组，
+    不过这个遍历其实不必写终止条件，因为我们保证pcb中总有至少一个READY进程存在（注意：允许找了一圈后还是找到自己这种情况发生，
+    此时表示只有一个可以执行的进程）；
+    找到了要切换到的进程，因为READY进程PCB的ctx成员一定指向这个进程的入口，就直接调用proc_run设置要切换到的进程的状态、
+    设置当前进程为这个要切换到的进程、再通过irq_iret中断返回进入这个要切换到的进程即可，至此，一次进程切换就结束了；
+  */
+  curr->ctx = ctx;
+  int cur_index = curr - pcb;
+  for (int i = 1; i <= PROC_NUM; i++) {
+    int next_index = (cur_index + i) % PROC_NUM;
+    if (pcb[next_index].status == READY) {
+      proc_run(&pcb[next_index]);
+      break;
+    }
+  }
+  assert(0);
 }
