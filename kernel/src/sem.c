@@ -12,7 +12,7 @@ void sem_p(sem_t *sem) {
   // TODO();
   sem->value--;
   if (sem->value < 0) {
-    list_enqueue(&sem->wait_list, proc_curr());
+    list_enqueue(&sem->wait_list, (void *)proc_curr());
     proc_block();
   }
 }

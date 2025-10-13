@@ -39,6 +39,7 @@ proc_t *proc_alloc() {
       pcb[i].brk = 0;
       pcb[i].parent = NULL;
       pcb[i].child_num = 0;
+      sem_init(&pcb[i].zombie_sem, 0);
       // pcb[i].exit_code = 0;
       return &pcb[i];
     }

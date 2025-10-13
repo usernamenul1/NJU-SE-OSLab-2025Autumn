@@ -40,10 +40,10 @@ static void push_back(char ch) {
   buffer[tail++ % BUFFER_SIZE] = ch;
   // TODO: WEEK5-semaphore V(sem) tail-clapboard times if ch=='\n'
   if (ch == '\n') {
-    clapboard = tail;
     for (int i = 0; i < tail - head; i++) {
       sem_v(&serial_sem);
     }
+    clapboard = tail;
   }
 }
 
