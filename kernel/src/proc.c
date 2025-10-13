@@ -125,6 +125,13 @@ void proc_copycurr(proc_t *proc) {
   proc->parent = curr;
   curr->child_num++;
   // WEEK5-semaphore: dup opened usems
+  for (int i = 0; i < MAX_USEM; i++) {
+    proc->usems[i] = curr->usems[i];
+    if (proc->usems[i]) {
+      proc->usems[i] = curr->usems[i];
+      usem_dup(proc->usems[i]);
+    }
+  }
   // Lab3-1: dup opened files
   // Lab3-2: dup cwd
   // TODO();
