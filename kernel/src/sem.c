@@ -34,17 +34,33 @@ static usem_t user_sem[USER_SEM_NUM] __attribute__((used));
 
 usem_t *usem_alloc(int value) {
   // WEEK5-semaphore: find a usem whose ref==0, init it, inc ref and return it, return NULL if none
-  TODO();
+  // TODO();
+  for (int i = 0; i < USER_SEM_NUM; i++) {
+    if (user_sem[i].ref == 0) {
+      sem_init(&user_sem[i].sem, value);
+      user_sem[i].ref = 1;
+      return &user_sem[i];
+    }
+  }
+  return NULL;
 }
 
 usem_t *usem_dup(usem_t *usem) {
   // WEEK5-semaphore: inc usem's ref
-  TODO();
+  // TODO();
+  if (usem && usem->ref > 0) {
+    usem->ref++;
+    return usem;
+  }
+  return NULL;
 }
 
 void usem_close(usem_t *usem) {
   // WEEK5-semaphore: dec usem's ref
-  TODO();
+  // TODO();
+  if (usem && usem->ref > 0) {
+    usem->ref--;
+  }
 }
 
 

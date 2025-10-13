@@ -183,19 +183,52 @@ int sys_wait(int *status) {
 }
 
 int sys_sem_open(int value) {
-  TODO(); // WEEK5-semaphore
+  // TODO(); // WEEK5-semaphore
+  proc_t *proc = proc_curr();
+  int sem_id = proc_allocusem(proc);
+  if (sem_id < 0) {
+    return -1;
+  }
+  usem_t *usem = usem_alloc(value);
+  if (!usem) {
+    return -1;
+  }
+  proc->usems[sem_id] = usem;
+  return sem_id;
 }
 
 int sys_sem_p(int sem_id) {
-  TODO(); // WEEK5-semaphore
+  // TODO(); // WEEK5-semaphore
+  proc_t *proc = proc_curr();
+  usem_t *usem = proc_getusem(proc, sem_id);
+  if (!usem) {
+    return -1;
+  }
+  sem_p(&usem->sem);
+  return 0;
 }
 
 int sys_sem_v(int sem_id) {
-  TODO(); // WEEK5-semaphore
+  // TODO(); // WEEK5-semaphore
+  proc_t *proc = proc_curr();
+  usem_t *usem = proc_getusem(proc, sem_id);
+  if (!usem) {
+    return -1;
+  }
+  sem_v(&usem->sem);
+  return 0;
 }
 
 int sys_sem_close(int sem_id) {
-  TODO(); // WEEK5-semaphore
+  // TODO(); // WEEK5-semaphore
+  proc_t *proc = proc_curr();
+  usem_t *usem = proc_getusem(proc, sem_id);
+  if (!usem) {
+    return -1;
+  }
+  usem_close(usem);
+  proc->usems[sem_id] = NULL;
+  return 0;
 }
 
 int sys_open(const char *path, int mode) {

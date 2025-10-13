@@ -22,6 +22,9 @@ void init_proc() {
   // WEEK5: semaphore
   // TODO();
   sem_init(&pcb[0].zombie_sem, 0);
+  for (int i = 0; i < MAX_USEM; i++) {
+    pcb[0].usems[i] = NULL;
+  }
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -40,6 +43,9 @@ proc_t *proc_alloc() {
       pcb[i].parent = NULL;
       pcb[i].child_num = 0;
       sem_init(&pcb[i].zombie_sem, 0);
+      for (int j = 0; j < MAX_USEM; j++) {
+        pcb[i].usems[j] = NULL;
+      }
       // pcb[i].exit_code = 0;
       return &pcb[i];
     }
@@ -162,12 +168,22 @@ void proc_block() {
 
 int proc_allocusem(proc_t *proc) {
   // WEEK5: find a free slot in proc->usems, return its index, or -1 if none
-  TODO();
+  // TODO();
+  for (int i = 0; i < MAX_USEM; i++) {
+    if (proc->usems[i] == NULL) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 usem_t *proc_getusem(proc_t *proc, int sem_id) {
   // WEEK5: return proc->usems[sem_id], or NULL if sem_id out of bound
-  TODO();
+  // TODO();
+  if (sem_id >= 0 && sem_id < MAX_USEM) {
+    return proc->usems[sem_id];
+  }
+  return NULL;
 }
 
 int proc_allocfile(proc_t *proc) {
