@@ -1,5 +1,6 @@
 #include "klib.h"
 #include "cte.h"
+#include "sem.h"
 #include "vme.h"
 #include "proc.h"
 
@@ -20,6 +21,7 @@ void init_proc() {
   pcb[0].pgdir = vm_curr();
   // WEEK5: semaphore
   // TODO();
+  sem_init(&pcb[0].zombie_sem, 0);
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -130,7 +132,10 @@ void proc_makezombie(proc_t *proc, int exitcode) {
       pcb[i].parent = NULL;
     }
   }
-  // WEEK5-semaphore: release parent's semaphore
+  // WEEK5-semaphore: release parent's semaphore, if has
+  if (proc->parent) {
+    sem_v(&proc->parent->zombie_sem);
+  }
 
   // Lab3-1: close opened files
   // Lab3-2: close cwd

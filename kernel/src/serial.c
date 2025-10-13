@@ -41,6 +41,9 @@ static void push_back(char ch) {
   // TODO: WEEK5-semaphore V(sem) tail-clapboard times if ch=='\n'
   if (ch == '\n') {
     clapboard = tail;
+    for (int i = 0; i < tail - head; i++) {
+      sem_v(&serial_sem);
+    }
   }
 }
 
@@ -89,15 +92,17 @@ void serial_handle() {
 char getchar() {
   char ch;
 
-  while ((ch = pop_front()) == 0) {
-    // serial_handle();
-    //在当前没有字符可读时采用等待中断而非轮询的方法
-    // sti(); hlt(); cli(); // change to me in WEEK2-interrupt
-    proc_yield(); // change to me in WEEK4-process-api
-  }
+  // while ((ch = pop_front()) == 0) {
+  //   // serial_handle();
+  //   //在当前没有字符可读时采用等待中断而非轮询的方法
+  //   // sti(); hlt(); cli(); // change to me in WEEK2-interrupt
+  //   proc_yield(); // change to me in WEEK4-process-api
+  // }
 
   // TODO: WEEK5-semaphore rewrite getchar with sem, P(sem) then pop_front
-
+  sem_p(&serial_sem);
+  ch = pop_front();
+  
   return ch;
 }
 

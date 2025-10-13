@@ -164,10 +164,17 @@ int sys_wait(int *status) {
   */
   proc_t *curr = proc_curr();
   if(curr->child_num == 0) return -1;
-  proc_t *zombie;
-  while((zombie = proc_findzombie(curr)) == NULL) {
-    proc_yield();
-  }
+
+  // change to semaphore in WEEK5
+  // proc_t *zombie;
+  // while((zombie = proc_findzombie(curr)) == NULL) {
+  //   proc_yield();
+  // }
+
+  sem_p(&curr->zombie_sem);
+  proc_t *zombie = proc_findzombie(curr);
+  assert(zombie != NULL);
+
   if(status) *status = zombie->exit_code;
   int pid = zombie->pid;
   proc_free(zombie);
