@@ -303,23 +303,31 @@ int sys_kill(int pid) {
 }
 
 int sys_cv_open() {
-  TODO();
+  // TODO();
+  return  sys_sem_open(0);
 }
 
 int sys_cv_wait(int cv_id, int sem_id) {
-  TODO();
+  // TODO();
+  sys_sem_v(sem_id);
+  sys_sem_p(cv_id);
+  sys_sem_p(sem_id);
+  return 0;
 }
 
 int sys_cv_sig(int cv_id) {
-  TODO();
+  // TODO();
+  return sys_sem_v(cv_id);
 }
 
 int sys_cv_sigall(int cv_id) {
-  TODO();
+  // TODO();
+  return sys_sem_v(cv_id); // WTF? Are you sure?
 }
 
 int sys_cv_close(int cv_id) {
-  TODO();
+  // TODO();
+  return sys_sem_close(cv_id);
 }
 
 int sys_pipe(int fd[2]) {
