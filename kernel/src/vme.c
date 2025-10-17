@@ -192,7 +192,7 @@ void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
     } else {
       pte->val |= prot;
     }
-    // pte->cow = (prot & PTE_W) ? 0 : 1;
+    pte->cow = pte->read_write; 
   }
   // TODO();
 }
@@ -227,40 +227,37 @@ void vm_unmap(PD *pgdir, size_t va, size_t len) {
 void vm_copycurr(PD *pgdir) {
   // WEEK4-process-api: copy memory mapped in curr pd to pgdir
   // TODO();
-  /*
-      因为我们的用户程序用的虚拟地址空间在PHY_MEM以上，而栈在USR_MEM以下，
-    所以用户程序的虚拟地址空间范围是[PHY_MEM, USR_MEM)，
-    你只需要遍历这个范围内的虚拟页，用vm_walkpte尝试在当前页目录中找这个虚拟页对应的PTE，
-    如果PTE存在且有效的话（即这个虚拟地址在当前页目录中存在映射），
-    代表这一页需要复制并在pgdir中添加映射。
-      复制的时候，首先调用vm_map添加这一虚拟页在pgdir中的映射，
-    然后用vm_walk或vm_walkpte查出其在pgdir中映射到的物理页，
-    接着调用memcpy把原来虚拟页的内容复制到这一新物理页即可，
-    注意这一页在当前页目录中的权限和在pgdir中的权限应该一致。
-  */
+
+  // for(size_t addr = PHY_MEM; addr < USR_MEM; addr += PGSIZE) {
+  //   PTE *old_pte = vm_walkpte(vm_curr(), addr, 7);
+  //   if(old_pte && old_pte->present == 1){
+  //     int prot = old_pte->val & 7;
+  //     vm_map(pgdir, addr, PGSIZE, prot);
+  //     PTE *new_pte = vm_walkpte(pgdir, addr, 7);
+  //     memcpy(PTE2PG(*new_pte), PTE2PG(*old_pte), PGSIZE);
+  //   }
+  // }
 
   /*
     至于USR_MEM往下的、每个进程独立的部分，就需要修改复制的逻辑：
     原本我们用vm_map为子进程分配新的内存空间，
-    再用memcpy复制内存；现在在写时复制当中，则需要将这一页设置成只读，
+    再用memcpy复制内存；
+    现在在写时复制当中，则需要将这一页设置成只读，
     把页表项复制到子进程的页表里面，再增加对应物理页面的引用计数。
   */
   for(size_t addr = PHY_MEM; addr < USR_MEM; addr += PGSIZE) {
     PTE *old_pte = vm_walkpte(vm_curr(), addr, 7);
     if(old_pte && old_pte->present == 1){
       int prot = old_pte->val & 7;
-      vm_map(pgdir, addr, PGSIZE, prot);
+      prot &= ~PTE_W; // remove write permission
+      prot |= PTE_U;  // ensure user permission
+      void *page = PTE2PG(*old_pte);
+      pm_ref[((uint32_t)page)/PGSIZE]++;
       PTE *new_pte = vm_walkpte(pgdir, addr, 7);
-      memcpy(PTE2PG(*new_pte), PTE2PG(*old_pte), PGSIZE);
-
-      // int prot = old_pte->val & 7;
-      // prot &= ~PTE_W; // remove write permission
-      // old_pte->cow = 1; // set copy-on-write
-      // void *page = PTE2PG(*old_pte);
-      // pm_ref[((uint32_t)page)/PGSIZE]++;
-      // PTE *new_pte = vm_walkpte(pgdir, addr, 7);
-      // new_pte->val = MAKE_PTE((size_t)page, prot);
-      // new_pte->cow = 1;
+      new_pte->val = MAKE_PTE((size_t)page, prot);
+      old_pte->read_write = 0;
+      new_pte->cow = 1;
+      old_pte->cow = 1;
     }
   }
 
@@ -280,49 +277,48 @@ void vm_copycurr(PD *pgdir) {
   }
 }
 
+// void vm_pgfault(size_t va, int errcode) {
+//   printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
+//   panic("pgfault");
+// }
+
+
+// WEEK6-sychronization
 void vm_pgfault(size_t va, int errcode) {
-  printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
-  panic("pgfault");
+  if (errcode & 2) { // write error
+        PD *pgdir = vm_curr();
+        PTE *pte = vm_walkpte(pgdir, va, 0);
+        // Cases that are not real cow: goto bad
+        // TODO();
+        if(!pte || pte->present == 0 || pte->cow == 0) {
+            goto bad;
+        }
+        // Copy on Write: allocates a new physical page and copies the contents of the original page to the new page
+        // TODO();
+        /*
+        首先将对应页表项的read_write重新设置成1。假如此时该物理页的引用计数等于1，那么就不需要额外操作了，因为此时这个物理页就当前进程一个进程在用；否则，当物理页的引用计数仍然大于一时，我们用kalloc为当前进程重新分配一个物理页，然后将原来物理页上的内容用memcpy拷贝到新的物理页上。最后你还需要将新的物理地址更新到页表项里面去。
+        */
+        pte->read_write = 1; // set read_write
+        void *old_page = PTE2PG(*pte);
+        if(pm_ref[((uint32_t)old_page)/PGSIZE] > 1){
+            void *new_page = kalloc();
+            if(!new_page) goto bad;
+            memcpy(new_page, old_page, PGSIZE);
+            pm_ref[((uint32_t)old_page)/PGSIZE]--;
+            pte->val = MAKE_PTE((size_t)new_page, (pte->val & 7));
+        }
+    } else {
+        goto bad;
+    }
+    set_cr3(vm_curr());
+    return;
+
+bad:
+    printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
+    panic("pgfault");
 }
 
-// void vm_pgfault(size_t va, int errcode) {
-//   if (errcode & 2) { // write error
-//         PD *pgdir = vm_curr();
-//         PTE *pte = vm_walkpte(pgdir, va, 0);
-//         // Cases that are not real cow: goto bad
-//         // TODO();
-//         if(!pte || pte->present == 0 || pte->cow == 0) {
-//             goto bad;
-//         }
 
-//         // Copy on Write: allocates a new physical page and copies the contents of the original page to the new page
-//         // TODO();
-//         /*
-//           首先将对应页表项的read_write重新设置成1。假如此时该物理页的引用计数等于1，那么就不需要额外操作了，因为此时这个物理页就当前进程一个进程在用；否则，当物理页的引用计数仍然大于一时，我们用kalloc为当前进程重新分配一个物理页，然后将原来物理页上的内容用memcpy拷贝到新的物理页上。最后你还需要将新的物理地址更新到页表项里面去。
-//         */
-//         void *old_page = PTE2PG(*pte);
-//         if(pm_ref[((uint32_t)old_page)/PGSIZE] == 1) {
-//             // only one reference, just set writable
-//             pte->val |= PTE_W;
-//             pte->cow = 0;
-//         } else {
-//             // multiple references, need to copy
-//             void *new_page = kalloc();
-//             memcpy(new_page, old_page, PGSIZE);
-//             pm_ref[((uint32_t)old_page)/PGSIZE]--;
-//             pte->val = MAKE_PTE((size_t)new_page, (pte->val & ~7) | PTE_W);
-//             pte->cow = 0;
-//         }
-//     } else {
-//         goto bad;
-//     }
-//     set_cr3(vm_curr());
-//     return;
-
-// bad:
-//     printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
-//     panic("pgfault");
-// }
 
 // For WEEK12-network
 void *mmio_map_region(uint32_t pa, uint32_t size){ 
