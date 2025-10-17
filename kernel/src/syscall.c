@@ -262,11 +262,28 @@ int sys_unlink(const char *path) {
 // optional syscall
 
 void *sys_mmap() {
-  TODO();
+  // TODO();
+  /*
+  对于sys_mmap，首先我们要在当前进程的页表中，在USR_MEM往上找一个空的虚拟页。理论上来讲USR_MEM ~ 0xffffffff的虚拟地址空间都可以拿来用作共享内存，但是实际在操作的时候如果上边界取到0xffffffff那么很容易出现32位整型数移除的情况。因此我们在实际操作中留一点余量，定上界为0xf0000000，将0xc0000000 ~ 0xf0000000的虚拟地址空间用作共享内存（你可以在kernel/include/x86/memory.h中定义#define VIR_MEM 0xf0000000方便后续的操作）。那么sys_mmap中分配共享内存的虚拟地址就是遍历USR_MEM ~ VIR_MEM，步长为PGSIZE（因为我们的内存总时按照页为单位分配的），找到一个空闲的页面记作mmap_va，用vm_map为这个地址分配物理内存，然后返回mmap_va即可。如果空闲页都用完了，那么mmap分配失败，返回NULL即可。
+  */
+  proc_t *proc = proc_curr();
+  size_t mmap_va = USR_MEM;
+  for(; mmap_va < VIR_MEM; mmap_va += PGSIZE) {
+    PTE *pte = vm_walkpte(proc->pgdir, mmap_va, 0);
+    if(!pte || pte->present == 0) {
+      break;
+    }
+  }
+  if(mmap_va == VIR_MEM) {
+    return NULL;
+  }
+  vm_map(proc->pgdir, mmap_va, PGSIZE, PTE_P | PTE_W | PTE_U);
+  return (void *)mmap_va;
 }
 
 void sys_munmap(void *addr) {
-  TODO();
+  // TODO();
+  vm_unmap(proc_curr()->pgdir, (size_t)addr, PGSIZE);
 }
 
 int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(void)){

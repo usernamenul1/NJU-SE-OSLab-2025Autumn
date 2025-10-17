@@ -1,6 +1,8 @@
 #ifndef __X86_MEMORY_H__
 #define __X86_MEMORY_H__
 
+#define VIR_MEM 0xf0000000
+
 // CPU rings
 #define DPL_KERN       0x0     // Kernel (ring 0)
 #define DPL_USER       0x3     // User (ring 3)
@@ -120,7 +122,24 @@ typedef struct PageDirectory {
   PDE pde[NR_PDE] PG_ALIGN;
 } PD;
 
-/* the 32bit Page Table Entry(second level page table) data structure */
+// /* the 32bit Page Table Entry(second level page table) data structure */
+// typedef union PageTableEntry {
+//   struct {
+//     uint32_t present : 1;
+//     uint32_t read_write : 1;
+//     uint32_t user_supervisor : 1;
+//     uint32_t page_write_through : 1;
+//     uint32_t page_cache_disable : 1;
+//     uint32_t accessed : 1;
+//     uint32_t dirty : 1;
+//     uint32_t pad0 : 1;
+//     uint32_t global : 1;
+//     uint32_t pad1 : 3;
+//     uint32_t page_frame : 20;
+//   };
+//   uint32_t val;
+// } PTE;
+
 typedef union PageTableEntry {
   struct {
     uint32_t present : 1;
@@ -130,7 +149,7 @@ typedef union PageTableEntry {
     uint32_t page_cache_disable : 1;
     uint32_t accessed : 1;
     uint32_t dirty : 1;
-    uint32_t pad0 : 1;
+    uint32_t cow : 1;     /* pad0 --> cow */
     uint32_t global : 1;
     uint32_t pad1 : 3;
     uint32_t page_frame : 20;
