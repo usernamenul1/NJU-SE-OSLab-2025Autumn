@@ -322,7 +322,15 @@ int sys_cv_sig(int cv_id) {
 
 int sys_cv_sigall(int cv_id) {
   // TODO();
-  return sys_sem_v(cv_id); // WTF? Are you sure?
+  proc_t *proc = proc_curr();
+  usem_t *usem = proc_getusem(proc, cv_id);
+  if (!usem) {
+    return -1;
+  }
+  while (usem->sem.value < 0) {
+    sem_v(&usem->sem);
+  }
+  return 0;
 }
 
 int sys_cv_close(int cv_id) {
