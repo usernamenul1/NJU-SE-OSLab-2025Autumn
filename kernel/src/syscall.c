@@ -311,7 +311,7 @@ int sys_cv_wait(int cv_id, int sem_id) {
   // TODO();
   sys_sem_v(sem_id);
   sys_sem_p(cv_id);
-  sys_sem_p(sem_id);
+  // sys_sem_p(sem_id);
   return 0;
 }
 
