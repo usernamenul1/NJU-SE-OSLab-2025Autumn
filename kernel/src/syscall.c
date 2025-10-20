@@ -303,30 +303,38 @@ int sys_kill(int pid) {
 }
 
 int sys_cv_open() {
+  // TODO();
   return sys_sem_open(0);
 }
 
 int sys_cv_wait(int cv_id, int sem_id) {
-  if (sys_sem_v(sem_id) < 0) return -1;
-  if (sys_sem_p(cv_id) < 0) return -1;
-  return sys_sem_p(sem_id);
+  // TODO();
+  sys_sem_v(sem_id);
+  sys_sem_p(cv_id);
+  sys_sem_p(sem_id);
+  return 0;
 }
 
 int sys_cv_sig(int cv_id) {
+  // TODO();
   return sys_sem_v(cv_id);
 }
 
 int sys_cv_sigall(int cv_id) {
+  // TODO();
   proc_t *proc = proc_curr();
   usem_t *usem = proc_getusem(proc, cv_id);
-  if (!usem) return -1;
-  while (usem->sem.value < 0) {
+  if (!usem) {
+    return -1;
+  }
+  while (!list_empty(&usem->sem.wait_list)) {
     sem_v(&usem->sem);
   }
   return 0;
 }
 
 int sys_cv_close(int cv_id) {
+  // TODO();
   return sys_sem_close(cv_id);
 }
 
