@@ -30,6 +30,10 @@ void init_proc() {
   pcb[0].thread_num = 1;         // 主线程的线程数量为
   pcb[0].group_leader = &pcb[0]; // 主线程的进程控制块指向自己
   pcb[0].thread_group = NULL;    // 主线程没有线程链表的
+
+  pcb[0].joinable = 1;           // 主线程默认是能够被join的
+  pcb[0].detached = 0;           // 主线程默认是没有被detach的
+  sem_init(&pcb[0].join_sem, 0); // 初始化join信号量，初始值为0
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -58,6 +62,9 @@ proc_t *proc_alloc() {
       pcb[i].group_leader = &pcb[i];          // 新线程的进程
       pcb[i].thread_group = NULL;             // 新线程没有线程链表的
 
+      pcb[i].joinable = 1;                    // 新线程默认是能够被join的
+      pcb[i].detached = 0;                    // 新线程默认是没有被detach的
+      sem_init(&pcb[i].join_sem, 0);         // 初始化join信号量，初始值为0
       return &pcb[i];
     }
   }
@@ -148,7 +155,8 @@ void proc_makezombie(proc_t *proc, int exitcode) {
   proc->exit_code = exitcode;
   for (int i = 1; i < PROC_NUM; i++) {
     if (pcb[i].parent == proc) {
-      pcb[i].parent = NULL;
+      proc_set_kernel_parent(&pcb[i]);
+      // pcb[i].parent = NULL;
     }
   }
   // WEEK5-semaphore: release parent's semaphore, if has
@@ -159,6 +167,7 @@ void proc_makezombie(proc_t *proc, int exitcode) {
   // Lab3-1: close opened files
   // Lab3-2: close cwd
   // TODO();
+  sem_v(&proc->join_sem);
 }
 
 proc_t *proc_findzombie(proc_t *proc) {
@@ -247,4 +256,32 @@ void thread_free(proc_t *thread){
   thread->parent = NULL;
   thread->child_num = 0;
   sem_init(&thread->zombie_sem, 0);
+}
+
+int thread_detach(int tid){
+  proc_t *curr = proc_curr()->group_leader;
+  proc_t *thread = curr->thread_group;
+  while (thread && thread->pid != tid) {
+    thread = thread->thread_group;
+  }
+  if (!thread) {
+    return -1;
+  }
+  thread->detached = 1;
+  thread->joinable = 0;
+  return 0;
+}
+
+void proc_set_kernel_parent(proc_t *proc) {
+  proc->parent = proc_curr()->group_leader;
+  proc->parent->child_num++;
+}
+
+proc_t *pid2proc(int pid) {
+  for (int i = 0; i < PROC_NUM; i++) {
+    if (pcb[i].pid == pid) {
+      return &pcb[i];
+    }
+  }
+  return NULL;
 }

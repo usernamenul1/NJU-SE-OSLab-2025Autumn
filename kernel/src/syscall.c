@@ -167,30 +167,36 @@ int sys_fork() {
 
 void sys_exit(int status) {
   // TODO();
-  /*
-      这个函数对应了thread_exit系统调用，与exit和sys_exit_group不同，thread_exit以及sys_exit仅仅退出一个线程而不是整个进程，如果进程中还有其他线程没有结束，它们的运行不会受到thread_exit的影响。
-      由于主线程的控制块包含了进程的资源分配，因此它与其他的一般线程应当分别处理。
-      如果调用thread_exit的线程是普通线程，那么只需要通知其主线程group_leader，将group_leader->thread_num减1；
-    再调用proc_makezombie将该线程的状态设置为ZOMBIE，不再参与调度即可；最后通过INT(0x81)调度其他线程运行。
-      如果是主线程，则它需要负责进程资源的回收，毕竟如上一节所讲，资源都是分配给主线程的控制块，自然也需要主线程来回收。
-    同时，主线程也需要回收所有线程，也就是和sys_exit_group中的逻辑一样，用thread_free回收所有线程，再回收进程资源。
-      为什么运行完的线程需要主线程来调用kernel_free回收呢？这就跟前面父进程通过wait回收已经结束的ZOMBIE进程一样，结束进程/线程的资源不能自己回收，
-    一边在自己的上下文里运行，一边回收自己就好比“自杀”，系统的运行会出问题，所以结束的进程/线程需要别人来帮它们“收尸”：父进程回收子进程，主线程回收其余线程。
-      这样自然带来一个问题：加入主线程不是最后一个结束的怎么办？比方讲，主线程先于某些普通线程调用了thread_exit，虽然在用户界面，
-    主线程先结束了，但是在系统层面我们总需要主线程在整个进程结束之后再回收所有相关的资源。所以，主线程只有当thread_num == 0，已经不存在任何还在运行的线程时才能正式执行回收流程，
-    像sys_exit_group那样一次回收每个线程与所有进程资源。在此之前，假如thread_num不等于0，主线程应当通过循环等待，结束循环后，进程所有线程都已运行结束，主线程回收所有线程与资源：
 
-      ... // 假设p_curr时某个进程的主线程
-      while(p_curr->thread_num > 1){ // cv-like operation
-          proc_yield();
-      }
-
-      assert(p_curr->thread_num > 1)
-
-      ... // 回收资源与线程
- */
   proc_t *proc = proc_curr();
   if(proc != proc->group_leader) {
+    // 如果是被 detach 的线程
+    if(proc->detached == 1) {
+      // 从线程链表中删除该线程
+      proc_t *main_thread = proc->group_leader;
+      proc_t *prev = main_thread;
+      proc_t *curr_thread = main_thread->thread_group;
+      
+      while(curr_thread != NULL) {
+        if(curr_thread == proc) {
+          // 找到了要删除的线程,从链表中移除
+          prev->thread_group = curr_thread->thread_group;
+          break;
+        }
+        prev = curr_thread;
+        curr_thread = curr_thread->thread_group;
+      }
+      
+      // 设置内核父进程
+      proc_set_kernel_parent(proc);
+      // 变成僵尸进程
+      proc_makezombie(proc, status);
+      main_thread->thread_num--;
+      INT(0x81);
+      return;
+    }
+    
+    // 普通线程退出的原有逻辑
     proc->group_leader->thread_num--;
     proc_makezombie(proc, status);
     INT(0x81);
@@ -434,15 +440,62 @@ int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(voi
 }
 
 int sys_join(int tid, void **retval) {
-  TODO();
+  // TODO();
+  /*
+  对应的处理函数在kernel/src/syscall.c的sys_join。join的调用者就是当前运行的线程，可以调用proc_curr得到；join的对象是tid对应的线程，可以用上面实现的pid2proc得到。
+首先join的调用者不能是被join的对象，也就是说自己不能join自己。如果出现了自己join自己的情况，返回3，这在Linux中代表了ESRCH，意思是传入的线程ID不存在，查无此线程。
+然后要查看join的目标，也就是tid对应的线程是否能够被join，即joinable是否为1，如果不是也返回3。
+如果可以被join，需要将join的目标线程设置为不可被join，即joinable = 0，因为每个线程至多被join一次。
+然后让当前线程P一下目标线程的join_sem, join_sem的初始值为0，此时当前线程就会等待目标线程。等到目标线程运行结束，需要修改kernel/src/proc.c中的proc_makezombie，在函数的最后V一下自己的join_sem，唤醒可能等待在它上面的线程。
+等到目标线程结束唤醒当前线程，在sys_join的最后需要设置返回值retval。由于线程总会通过thread_exit退出，退出的状态记录在控制块的exit_code当中，所以如果retval不为NULL，将目标线程的exit_code赋值给retval指向的内存即可。
+最后记得返回0，代表join成功了。
+  */
+  proc_t *curr = proc_curr();
+  proc_t *target = pid2proc(tid);
+  if (curr == target) {
+    return 3;
+  }
+  if (!target || target->joinable == 0) {
+    return 3;
+  }
+  target->joinable = 0;
+  sem_p(&target->join_sem);
+  if (retval) {
+    *retval = (void *)target->exit_code;
+  }
+  return 0;
 }
 
 int sys_detach(int tid) {
-  TODO();
+  // TODO();
+  return thread_detach(tid);
 }
 
 int sys_kill(int pid) {
-  TODO();
+  // TODO();
+  proc_t *proc = pid2proc(pid);
+  if (!proc) {
+    return -1;
+  }
+  /*
+  得到需要杀死的进程控制块之后，释放这个进程拥有的所有线程，再调用proc_makezombie即可。注意，与Linux对齐，被kill的进程返回值是9。最后，如果杀死的进程恰好是正在运行的进程，那么调用INT(0x81)调度其他进程来运行；否则直接返回0即可。
+   */
+
+  proc_t *main_thread = proc->group_leader;
+  // 回收所有线程
+  proc_t *thread = main_thread->thread_group;
+  while (thread) {
+    proc_t *next_thread = thread->thread_group; // 保存下一个线程
+    thread_free(thread); // 回收当前线程
+    main_thread->thread_num--;
+    thread = next_thread; // 切换到下一个线程
+  }
+  proc_makezombie(main_thread, 9);
+  if (proc_curr()->tgid == main_thread->tgid) {
+    INT(0x81);
+    return 0;
+  }
+  return 0;
 }
 
 int sys_cv_open() {

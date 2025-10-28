@@ -53,5 +53,15 @@ void init_user_and_go() {
   // while (1) proc_yield();
 
   sti();
-  while (1) ;
+  proc_t *kernel = proc_curr();
+  while (1){
+    proc_t *proc_child; 
+    // Don't use zombie_sem cause there should always be one process being runnable.
+    cli(); // close interrupt first
+    while(!(proc_child=proc_findzombie(kernel))){
+      sti();
+      proc_yield();
+    } 
+
+  }
 }
