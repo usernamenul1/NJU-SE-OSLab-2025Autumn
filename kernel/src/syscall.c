@@ -89,13 +89,6 @@ void sys_sleep(int ticks) {
 
 int sys_exec(const char *path, char *const argv[]) {
   // TODO(); // WEEK2-interrupt, WEEK3-virtual-memory
-  /*
-      通过proc_t *proc = proc_curr();得到当前运行的进程，后面需要通过它的ctx中断上下文用于进入新的用户程序。
-      接着调用load_user加载用户程序到新页目录并初始化中断上下文，如果load_user返回非0代表加载失败，
-    把新页目录释放掉然后直接返回-1，代表exec失败，继续执行原程序。这个步骤的实现可以参考kernel/src/main.c里的init_user_and_go。
-      如果load_user返回0，那么代表加载成功，接下来要执行的是新的程序，因此用irq_iret和前面定义的上下文通过返回中断来进入新用户程序即可。
-      因为此时旧程序不会再被执行了，所以内核栈我们可以继续用现在的这个，不必更改。
-  */
   PD *pgdir = vm_alloc();
   Context ctx;
   if(load_user(pgdir, &ctx, path, argv)!=0){
@@ -103,14 +96,43 @@ int sys_exec(const char *path, char *const argv[]) {
     vm_teardown(pgdir);
     return -1;
   }
-  proc_t *proc = proc_curr();
-  proc->pgdir = pgdir;
   
-  PD* oldpgdir = vm_curr();
-  set_cr3(proc->pgdir);
+  proc_t *proc = proc_curr();
+  proc_t *main_thread = proc->group_leader;
+  
+  // 如果在非主线程上调用 exec,需要交换内核栈
+  if (proc != main_thread) {
+    // 交换内核栈,避免销毁正在使用的栈
+    kstack_t *tmp_kstack = proc->kstack;
+    proc->kstack = main_thread->kstack;
+    main_thread->kstack = tmp_kstack;
+    
+    // 更新 ctx 指针
+    proc->ctx = &proc->kstack->ctx;
+    main_thread->ctx = &main_thread->kstack->ctx;
+  }
+  
+  // 先切换到新页表,再销毁旧页表
+  PD *oldpgdir = main_thread->pgdir;
+  main_thread->pgdir = pgdir;
+  set_cr3(pgdir);
   vm_teardown(oldpgdir);
-
+  
+  // 销毁所有非主线程
+  proc_t *thread = main_thread->thread_group;
+  while (thread) {
+    proc_t *next_thread = thread->thread_group;
+    thread_free(thread);
+    thread = next_thread;
+  }
+  
+  // 重置主线程的线程组信息
+  main_thread->thread_group = NULL;
+  main_thread->thread_num = 1;
+  
+  // 使用新的上下文运行程序
   irq_iret(&ctx);
+  
   // DEFAULT
   printf("sys_exec is not implemented yet.");
   while(1);
@@ -251,7 +273,10 @@ int sys_wait(int *status) {
 
 int sys_sem_open(int value) {
   // TODO(); // WEEK5-semaphore
-  proc_t *proc = proc_curr();
+  /*
+    让线程能够在主线程上调用资源。
+  */
+  proc_t *proc = proc_curr()->group_leader;
   int sem_id = proc_allocusem(proc);
   if (sem_id < 0) {
     return -1;
@@ -266,7 +291,7 @@ int sys_sem_open(int value) {
 
 int sys_sem_p(int sem_id) {
   // TODO(); // WEEK5-semaphore
-  proc_t *proc = proc_curr();
+  proc_t *proc = proc_curr()->group_leader;
   usem_t *usem = proc_getusem(proc, sem_id);
   if (!usem) {
     return -1;
@@ -277,7 +302,7 @@ int sys_sem_p(int sem_id) {
 
 int sys_sem_v(int sem_id) {
   // TODO(); // WEEK5-semaphore
-  proc_t *proc = proc_curr();
+  proc_t *proc = proc_curr()->group_leader;
   usem_t *usem = proc_getusem(proc, sem_id);
   if (!usem) {
     return -1;
@@ -288,7 +313,7 @@ int sys_sem_v(int sem_id) {
 
 int sys_sem_close(int sem_id) {
   // TODO(); // WEEK5-semaphore
-  proc_t *proc = proc_curr();
+  proc_t *proc = proc_curr()->group_leader;
   usem_t *usem = proc_getusem(proc, sem_id);
   if (!usem) {
     return -1;

@@ -117,29 +117,23 @@ void proc_yield() {
 
 void proc_copycurr(proc_t *proc) {
   // WEEK4-process-api: copy curr proc
-  /*
-      这个函数位于kernel/src/proc.c，用途是复制当前进程的地址空间和上下文的状态到proc这个进程中。
-    调用时要求proc是刚proc_alloc出来，还没进一步初始化的PCB。
-    对于地址空间，直接调用vm_copycurr就行了；brk也是直接复制就行。
-    问题在于“返回用户态的上下文”这个东西在哪，要回答这个问题，我们需要注意到一个有趣的事实：fork是一个系统调用，
-    系统调用是用户态到内核态的中断，而用户态到内核态的中断所保存的上下文——一定在内核栈的栈顶，就是kstack_t里的ctx成员。
-    所以问题就简单了，我们只需要把当前进程内核栈栈顶的中断上下文复制给proc的内核栈栈顶的中断上下文即可（结构体整体复制可以直接用等号也可以memcpy），
-    而proc是刚proc_alloc出来的，它PCB中的ctx指针也恰好指在这个位置，所以未来切换到这个进程时中断返回所用的上下文也正好就是这个。
-    复制完后，别忘了把proc的中断上下文中的EAX改为0，这是它系统调用的返回值，而父进程系统调用的返回值我们按照一般系统调用的流程设置就行，现在不用管。
-    最后别忘了把proc的父进程设为当前进程，以及自增当前进程PCB里记录的子进程数量。
-  */
   assert(proc->status == UNINIT);
+
+  proc_t *curr_main = curr->group_leader;
+
   vm_copycurr(proc->pgdir);
-  proc->brk = curr->brk;
-  proc->kstack->ctx = curr->kstack->ctx;
+
+  proc->brk = curr_main->brk;
+
+  proc->kstack->ctx = proc_curr()->kstack->ctx;
   proc->ctx->eax = 0;
-  proc->parent = curr;
-  curr->child_num++;
+
+  proc->parent = curr_main;
+  curr_main->child_num++;
   // WEEK5-semaphore: dup opened usems
   for (int i = 0; i < MAX_USEM; i++) {
-    proc->usems[i] = curr->usems[i];
+    proc->usems[i] = curr_main->usems[i];
     if (proc->usems[i]) {
-      proc->usems[i] = curr->usems[i];
       usem_dup(proc->usems[i]);
     }
   }
