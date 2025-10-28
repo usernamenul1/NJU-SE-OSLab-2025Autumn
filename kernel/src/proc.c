@@ -25,6 +25,11 @@ void init_proc() {
   for (int i = 0; i < MAX_USEM; i++) {
     pcb[0].usems[i] = NULL;
   }
+  // WEEK7: thread
+  pcb[0].tgid = 0;                // 主线程的进程组
+  pcb[0].thread_num = 1;         // 主线程的线程数量为
+  pcb[0].group_leader = &pcb[0]; // 主线程的进程控制块指向自己
+  pcb[0].thread_group = NULL;    // 主线程没有线程链表的
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -47,6 +52,12 @@ proc_t *proc_alloc() {
         pcb[i].usems[j] = NULL;
       }
       // pcb[i].exit_code = 0;
+      // WEEK7-thread: init thread fields
+      pcb[i].tgid = pcb[i].pid;                // 新线程的进程
+      pcb[i].thread_num = 1;                  // 新线程的线程数量为1
+      pcb[i].group_leader = &pcb[i];          // 新线程的进程
+      pcb[i].thread_group = NULL;             // 新线程没有线程链表的
+
       return &pcb[i];
     }
   }
@@ -173,11 +184,14 @@ void proc_block() {
   INT(0x81);
 }
 
+/*
+线程负责并行任务的调度，而进程负责资源的分配与管理，线程共享进程中的资源，包括但不限于用户堆区brk，信号量usems等。我们规定进程的资源都在主线程group_leader的控制块中分配，因此这里需要修改sys_brk(在kernel/src/syscall.c中), proc_allocusem, proc_getusem（在kernel/src/proc.c中）。
+*/
 int proc_allocusem(proc_t *proc) {
   // WEEK5: find a free slot in proc->usems, return its index, or -1 if none
   // TODO();
   for (int i = 0; i < MAX_USEM; i++) {
-    if (proc->usems[i] == NULL) {
+    if (proc->group_leader->usems[i] == NULL) {
       return i;
     }
   }
@@ -188,7 +202,7 @@ usem_t *proc_getusem(proc_t *proc, int sem_id) {
   // WEEK5: return proc->usems[sem_id], or NULL if sem_id out of bound
   // TODO();
   if (sem_id >= 0 && sem_id < MAX_USEM) {
-    return proc->usems[sem_id];
+    return proc->group_leader->usems[sem_id];
   }
   return NULL;
 }
@@ -226,4 +240,17 @@ void schedule(Context *ctx) {
     }
   }
   assert(0);
+}
+
+void thread_free(proc_t *thread){
+  //它的功能与proc_free类似，但是注意你并不需要销毁pgdir，因为线程的内存空间是与进程公用的；实际上thread_free不需要处理所有与资源相关的回收，包括pgdir, usems等，这些工作有进程（或者说主线程）来完成，你只需要清空控制块就可以了。
+  thread->status = UNUSED;
+  kfree(thread->kstack);
+  thread->kstack = NULL;
+  thread->ctx = NULL;
+  thread->pid = -1;
+  thread->brk = 0;
+  thread->parent = NULL;
+  thread->child_num = 0;
+  sem_init(&thread->zombie_sem, 0);
 }

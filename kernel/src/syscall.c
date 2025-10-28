@@ -41,9 +41,12 @@ int sys_read(int fd, void *buf, size_t count) {
   return serial_read(buf, count);
 }
 
+/*
+线程负责并行任务的调度，而进程负责资源的分配与管理，线程共享进程中的资源，包括但不限于用户堆区brk，信号量usems等。我们规定进程的资源都在主线程group_leader的控制块中分配，因此这里需要修改sys_brk(在kernel/src/syscall.c中), proc_allocusem, proc_getusem（在kernel/src/proc.c中）。
+*/
 int sys_brk(void *addr) {
   // TODO: WEEK3-virtual-memory
-  proc_t * proc = proc_curr();// uncomment me in WEEK3-virtual-memory
+  proc_t * proc = proc_curr()->group_leader;// uncomment me in WEEK3-virtual-memory
   size_t brk = proc->brk; // rewrite me
   size_t new_brk = PAGE_UP(addr); // rewrite me
   if (brk == 0) {
@@ -115,11 +118,12 @@ int sys_exec(const char *path, char *const argv[]) {
 
 int sys_getpid() {
   // TODO(); // WEEK3-virtual-memory
-  return proc_curr()->pid;
+  return proc_curr()->tgid;
 }
 
 int sys_gettid() {
-  TODO(); // Lab2-1
+  // TODO(); // Lab2-1
+  return proc_curr()->pid;
 }
 
 void sys_yield() {
@@ -140,16 +144,81 @@ int sys_fork() {
 }
 
 void sys_exit(int status) {
-  TODO();
+  // TODO();
+  /*
+      这个函数对应了thread_exit系统调用，与exit和sys_exit_group不同，thread_exit以及sys_exit仅仅退出一个线程而不是整个进程，如果进程中还有其他线程没有结束，它们的运行不会受到thread_exit的影响。
+      由于主线程的控制块包含了进程的资源分配，因此它与其他的一般线程应当分别处理。
+      如果调用thread_exit的线程是普通线程，那么只需要通知其主线程group_leader，将group_leader->thread_num减1；
+    再调用proc_makezombie将该线程的状态设置为ZOMBIE，不再参与调度即可；最后通过INT(0x81)调度其他线程运行。
+      如果是主线程，则它需要负责进程资源的回收，毕竟如上一节所讲，资源都是分配给主线程的控制块，自然也需要主线程来回收。
+    同时，主线程也需要回收所有线程，也就是和sys_exit_group中的逻辑一样，用thread_free回收所有线程，再回收进程资源。
+      为什么运行完的线程需要主线程来调用kernel_free回收呢？这就跟前面父进程通过wait回收已经结束的ZOMBIE进程一样，结束进程/线程的资源不能自己回收，
+    一边在自己的上下文里运行，一边回收自己就好比“自杀”，系统的运行会出问题，所以结束的进程/线程需要别人来帮它们“收尸”：父进程回收子进程，主线程回收其余线程。
+      这样自然带来一个问题：加入主线程不是最后一个结束的怎么办？比方讲，主线程先于某些普通线程调用了thread_exit，虽然在用户界面，
+    主线程先结束了，但是在系统层面我们总需要主线程在整个进程结束之后再回收所有相关的资源。所以，主线程只有当thread_num == 0，已经不存在任何还在运行的线程时才能正式执行回收流程，
+    像sys_exit_group那样一次回收每个线程与所有进程资源。在此之前，假如thread_num不等于0，主线程应当通过循环等待，结束循环后，进程所有线程都已运行结束，主线程回收所有线程与资源：
+
+      ... // 假设p_curr时某个进程的主线程
+      while(p_curr->thread_num > 1){ // cv-like operation
+          proc_yield();
+      }
+
+      assert(p_curr->thread_num > 1)
+
+      ... // 回收资源与线程
+ */
+  proc_t *proc = proc_curr();
+  if(proc != proc->group_leader) {
+    proc->group_leader->thread_num--;
+    proc_makezombie(proc, status);
+    INT(0x81);
+    return;
+  }
+
+  while (proc->thread_num > 1) {
+    // printf("fuck!\n");
+    proc_yield();
+  }
+
+  // 回收所有线程
+  proc_t *thread = proc->group_leader->thread_group;
+  while (thread) {
+    proc_t *next_thread = thread->thread_group; // 保存下一个线程
+    thread_free(thread); // 回收当前线程
+    thread = next_thread; // 切换到下一个线程
+  }
+  // 回收主线程
+  proc_makezombie(proc, status);
+  INT(0x81);
 }
 
 void sys_exit_group(int status) {
   // TODO();
   // WEEK4 process api
-  proc_makezombie(proc_curr(), status);
-  INT(0x81);
-  assert(0); // should never reach here
+  // proc_makezombie(proc_curr(), status);
+  // INT(0x81);
+  // assert(0); // should never reach here
 
+  /*
+    之前的实现直接调用proc_makezombie就可以了，但是现在我们还需要在结束进程前回收所有运行中的线程。
+    通过thread_group维护的线程链表，由thread_free一一回收该进程包含的线程，
+    最后再对主线程调用proc_makezombie回收进程即可。
+  */
+
+  // printf("fuckfuck\n");
+  proc_t *proc = proc_curr()->group_leader;
+  // 回收所有线程
+  proc_t *thread = proc->thread_group;
+  while (thread) {
+    proc_t *next_thread = thread->thread_group; // 保存下一个线程
+    thread_free(thread); // 回收当前线程
+    proc->thread_num--;
+    thread = next_thread; // 切换到下一个线程
+  }
+  // 回收主线程
+  proc_makezombie(proc, status);
+  INT(0x81);
+  assert(0);
   // while (1) proc_yield();
 }
 
@@ -162,7 +231,7 @@ int sys_wait(int *status) {
     找到了子僵尸进程，如果status不为NULL代表要把退出状态存进去，然后记录一下用于返回的子进程PID，
     再调用proc_free把这个给这个僵尸进程收尸——这个函数用于释放进程的页目录、内核栈和PCB，最后别忘了把自己的child_num减一。
   */
-  proc_t *curr = proc_curr();
+  proc_t *curr = proc_curr()->group_leader;
   if(curr->child_num == 0) return -1;
 
   // proc_t *zombie;
@@ -170,6 +239,7 @@ int sys_wait(int *status) {
   sem_p(&curr->zombie_sem);
   proc_t *zombie;
   while((zombie = proc_findzombie(curr)) == NULL) {
+    // printf("fuck?\n");
     proc_yield();
   }
   if(status) *status = zombie->exit_code;
@@ -177,9 +247,6 @@ int sys_wait(int *status) {
   proc_free(zombie);
   curr->child_num--;
   return pid;
-
-  // sys_sleep(250);
-  // return 0;
 }
 
 int sys_sem_open(int value) {
@@ -287,7 +354,58 @@ void sys_munmap(void *addr) {
 }
 
 int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(void)){
-  TODO();
+  // TODO();
+  /*
+      前面三个参数和clone是一样的，这里就不解释了。有点意思的是随后一个参数：void (*ret_entry)(void)。这个参数是干什么的呢？这就需要结合sys_clone的实现来讲。
+      sys_clone的第一步需要用proc_alloc分配一个空的控制块。如果分配失败直接返回-1就可以了。
+      这个新的线程的tgid就是当前运行进程的tgid，它的group_leader需要指向当前进程的主线程。我们还需要维护当前进程的线程链表（对应thread_group），
+    确保每个线程都维护在这个由thread_group串联的链表中，同时保证链表头就是主线程group_leader。我们规定只有主线程的parent有意义，
+    普通线程的parent设置成NULL就可以了。最后，主线程对应的thread_num需要增加以维护正确的线程数量。
+      线程不分配独立的内存地址空间，而是共享同一个进程的页表信息，因此新建线程直接使用主线程的页表即可。
+      此外，我们需要为这个新建线程维护其用户栈，栈顶就是传入的参数stack。相信大家再处理了load_args对栈帧维护应当很熟悉了。
+    简而言之，就是一次将参数压栈，再将返回地址压栈。压栈参数很简单，因为entry只有一个参数args，把它压进stack里面就可以了。
+    相比之下，返回地址就有些棘手了：函数的返回地址应该是什么呢？
+      返回地址对应了函数结束之后程序跳到哪里去运行。线程结束之后，应该直接退出才对，那么这个返回地址应该怎样处理呢？
+    这就要请出了上面那个之前没讲的参数ret_entry了。大家可以到user/ulib/syscall.c里面看到clone系统调用的实现：
+    ret_entry的位置传入的是clone_ret_entry这个函数，也就是说理论上我们希望clone创建的线程运行entry结束之后就会跳转到
+    （或者说返回到）clone_ret_entry这个函数运行，而clone_ret_entry就是在取出存放在%eax里面的返回值之后，显示调用了thread_exit返回。
+    这样一来，线程执行的entry函数就不必要显示调用thread_exit来结束线程了，直接使用return也可以。当然，这个是先和真实的Linux肯定有出入，
+    实际上我们定义的这个clone相比于Linux中真实的clone调用，更加趋近于pthread_create这个库函数。有兴趣的同学可以去了解一下真实Linux里面clone的实现。
+      构造完用户栈之后，需要构造线程的中断上下文方便线程的切换，eip要指向要运行的函数entry，esp需要指向线程用户栈stack，其他和load_user里面的设置一样。
+      而线程的内核栈需要像之前一样通过kalloc分配，这一步在分配控制块时就已经完成。
+      最后调用proc_addready准备运行，再返回该控制块的pid即可。 
+  */
+  proc_t *proc = proc_curr();
+  proc_t *thread = proc_alloc();
+  if (!thread) {
+    return -1;
+  }
+  vm_teardown(thread->pgdir);
+  
+  thread->tgid = proc->tgid;
+  thread->group_leader = proc->group_leader;
+  // 此时，应当将thread加入到线程链表末尾还是开头？
+  thread->thread_group = proc->group_leader->thread_group;
+  proc->group_leader->thread_group = thread;
+  thread->parent = NULL;
+  proc->group_leader->thread_num++;
+  thread->pgdir = proc->pgdir;
+  // 构造用户栈
+  uint32_t *user_stack = (uint32_t *)stack;
+  *(--user_stack) = (uint32_t)arg;               // 参数arg
+  *(--user_stack) = (uint32_t)ret_entry;         // 返回地址
+  // 构造中断上下文
+  thread->ctx->eip = (uint32_t)entry;
+  thread->ctx->esp = (uint32_t)user_stack;
+  Context *ctx = thread->ctx;
+  ctx->cs = USEL(SEG_UCODE);
+  ctx->ds = USEL(SEG_UDATA);
+  ctx->ss = USEL(SEG_UDATA);
+  thread->ctx->eflags = 0x202;
+
+  // 内核栈已经在proc_alloc中分配完成
+  proc_addready(thread);
+  return thread->pid;
 }
 
 int sys_join(int tid, void **retval) {
