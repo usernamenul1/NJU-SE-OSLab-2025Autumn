@@ -37,7 +37,7 @@ int clone(int (*entry)(void*), void *stack, void *arg);
 int join(int tid, void **retval);
 int detach(int tid);
 void thread_exit(int status) __attribute__((noreturn));
-int kill(int pid);
+int kill(int pid, int signo);
 int cv_open();
 int cv_wait(int cv_id, int sem_id);
 int cv_sig(int cv_id);
@@ -78,5 +78,9 @@ struct dirent {
   size_t node;
   char name[MAX_NAME + 1];
 };
+
+int sigaction(int signo, const void *act, void **oldact);
+
+int sigprocmask(int how, const int set, int *oldset);
 
 #endif

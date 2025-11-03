@@ -34,6 +34,14 @@ void init_proc() {
   pcb[0].joinable = 1;           // 主线程默认是能够被join的
   pcb[0].detached = 0;           // 主线程默认是没有被detach的
   sem_init(&pcb[0].join_sem, 0); // 初始化join信号量，初始值为0
+  
+  // WEEK8: signal
+  pcb[0].sigblocked = 0;
+  for (int i = 0; i < SIGNAL_NUM; i++) {
+    pcb[0].sigaction[i] = handle_signal;
+  }
+  list_init(&pcb[0].sigpending_queue);
+  
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -65,6 +73,14 @@ proc_t *proc_alloc() {
       pcb[i].joinable = 1;                    // 新线程默认是能够被join的
       pcb[i].detached = 0;                    // 新线程默认是没有被detach的
       sem_init(&pcb[i].join_sem, 0);         // 初始化join信号量，初始值为0
+      
+      // WEEK8-signal
+      pcb[i].sigblocked = 0;
+      for (int k = 0; k < SIGNAL_NUM; k++) {
+        pcb[i].sigaction[k] = handle_signal;
+      }
+      list_init(&pcb[i].sigpending_queue);
+      
       return &pcb[i];
     }
   }
@@ -107,6 +123,9 @@ void proc_run(proc_t *proc) {
   curr = proc;
   set_cr3(proc->pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  
+  do_signal(proc);
+  
   irq_iret(proc->ctx);
 }
 
@@ -284,4 +303,85 @@ proc_t *pid2proc(int pid) {
     }
   }
   return NULL;
+}
+
+void do_signal(proc_t *proc){
+  /*
+    do_signal接收一个参数proc_t *proc，它会遍历proc这个控制块里面的sigpending_queue，找到一个可以处理的信号，然后调用它的信号处理函数(proc->sigaction[...])，然后返回，因为do_signal每次只处理一个信号，有多的只能等下次再来处理。
+听起来很简单（实际上也确实不难），但是仍旧有一些细节需要好好思考：
+
+首先，sigpending是一个双端队列，也就是如果你去仔细看list_t的实现，会发现它实际上有prev和next两个指针，所以遍历这个链表不是简单地到NULL结束，你需要思考一下遍历条件怎么写才对，否则很容易出现死循环的错误。信号存储的方式是在list_t.ptr里面存一个整型数（强制转换一下类型就可以在void *里面存int了），把这个信号的编号signo取出来就可以进行后面的处理。
+其次，什么样子的信号才是“可处理的”？由于信号阻塞情况的存在，有一些被接收到的信号会挂在sigpending_queue上面，但是这个时候不会处理它们。你需要通过proc->sigblocked判断某个信号是否被阻塞了。如果信号signo被阻塞了，那么sigblocked的第signo位比特就会是1
+找到signo这个可以处理的信号之后，通过proc->sigaction调用对应的信号处理函数。
+最后，记得用list_remove这个链表API删除掉已经处理过的信号。在遍历过程中删除节点，你需要小心处理。（不过因为后面会处理完一个之后break，所以这里好像问题也不大。）
+  */
+  list_t *entry = proc->sigpending_queue.next;
+  while (entry != &proc->sigpending_queue) {
+    int signo = (int)(uintptr_t)(entry->ptr);
+    if (!(proc->sigblocked & (1 << signo))) {
+      // 可处理信号
+      void (*handler)(int, struct proc *) = proc->sigaction[signo];
+      if (handler) {
+        handler(signo, proc);
+      }
+      list_remove(&proc->sigpending_queue, entry);
+      break;
+    }
+    entry = entry->next;
+  }
+}
+
+void handle_signal(int signo, proc_t *proc) {
+  // WEEK8-signal
+  assert(signo >= 0 && signo < SIGNAL_NUM);
+  switch (signo) {
+    case SIGSTOP:
+      // Handle SIGHUP logic 暂停进程
+      // TODO();
+      proc->status = BLOCKED;
+      //如果被停止执行的进程恰好现在正在运行，则还需要通过INT(0x81)让出CPU。
+      if (proc_curr()->tgid == proc->tgid) {
+        INT(0x81);
+      }
+      break;
+
+    case SIGCONT:
+      // TODO: Implement SIGCONT logic here 恢复进程的执行
+      // TODO();
+      proc->status = READY;
+      break;
+
+    case SIGKILL:
+      // Handle SIGKILL signal 终止进程
+      // TODO();
+      {
+        proc_t *main_thread = proc->group_leader;
+        // 回收所有线程
+        proc_t *thread = main_thread->thread_group;
+        while (thread) {
+          proc_t *next_thread = thread->thread_group; // 保存下一个线程
+          thread_free(thread); // 回收当前线程
+          main_thread->thread_num--;
+          thread = next_thread; // 切换到下一个线程
+        }
+        proc_makezombie(main_thread, 9);
+        if (proc_curr()->tgid == main_thread->tgid) {
+          INT(0x81);
+        }
+    }
+    break;
+
+    case SIGUSR1:
+      printf("Signal SIGUSR1 in proc %d is not defined.\n", proc_curr()->tgid);
+      break;
+
+    case SIGUSR2:
+      printf("Signal SIGUSR2 in proc %d is not defined.\n", proc_curr()->tgid);
+      break;
+
+    default:
+      printf("Received an invalid signal number: %d\n", signo);
+      panic("Signal error");
+      break;
+  }
 }

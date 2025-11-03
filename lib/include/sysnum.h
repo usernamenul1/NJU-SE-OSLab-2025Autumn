@@ -43,7 +43,9 @@
 #define SYS_spinlock_acquire 39
 #define SYS_spinlock_release 40
 #define SYS_spinlock_close   41
+#define SYS_sigaction        42
+#define SYS_sigprocmask      43
 
-#define NR_SYS         42
+#define NR_SYS         44
 
 #endif

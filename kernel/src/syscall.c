@@ -471,29 +471,60 @@ int sys_detach(int tid) {
   return thread_detach(tid);
 }
 
-int sys_kill(int pid) {
+// int sys_kill(int pid) {
+//   // TODO();
+//   proc_t *proc = pid2proc(pid);
+//   if (!proc) {
+//     return -1;
+//   }
+//   /*
+//   得到需要杀死的进程控制块之后，释放这个进程拥有的所有线程，再调用proc_makezombie即可。注意，与Linux对齐，被kill的进程返回值是9。最后，如果杀死的进程恰好是正在运行的进程，那么调用INT(0x81)调度其他进程来运行；否则直接返回0即可。
+//    */
+
+//   proc_t *main_thread = proc->group_leader;
+//   // 回收所有线程
+//   proc_t *thread = main_thread->thread_group;
+//   while (thread) {
+//     proc_t *next_thread = thread->thread_group; // 保存下一个线程
+//     thread_free(thread); // 回收当前线程
+//     main_thread->thread_num--;
+//     thread = next_thread; // 切换到下一个线程
+//   }
+//   proc_makezombie(main_thread, 9);
+//   if (proc_curr()->tgid == main_thread->tgid) {
+//     INT(0x81);
+//     return 0;
+//   }
+//   return 0;
+// }
+
+int sys_kill(int pid, int signo) {
   // TODO();
   proc_t *proc = pid2proc(pid);
   if (!proc) {
-    return -1;
+    return 3;
   }
-  /*
-  得到需要杀死的进程控制块之后，释放这个进程拥有的所有线程，再调用proc_makezombie即可。注意，与Linux对齐，被kill的进程返回值是9。最后，如果杀死的进程恰好是正在运行的进程，那么调用INT(0x81)调度其他进程来运行；否则直接返回0即可。
-   */
+  if(signo <= 0 || signo >= SIGNAL_NUM) {
+    return 22;
+  }
 
-  proc_t *main_thread = proc->group_leader;
-  // 回收所有线程
-  proc_t *thread = main_thread->thread_group;
-  while (thread) {
-    proc_t *next_thread = thread->thread_group; // 保存下一个线程
-    thread_free(thread); // 回收当前线程
-    main_thread->thread_num--;
-    thread = next_thread; // 切换到下一个线程
-  }
-  proc_makezombie(main_thread, 9);
-  if (proc_curr()->tgid == main_thread->tgid) {
-    INT(0x81);
-    return 0;
+  if (signo == SIGSTOP || signo == SIGCONT || signo == SIGKILL) {
+    proc->sigaction[signo](signo, proc);
+  } else {
+    list_t *queue = &proc->sigpending_queue;
+    int found = 0;
+    void* node = queue->ptr;
+    while (node) {
+      int pending_signo = (int)(uintptr_t)node;
+      if (pending_signo == signo) {
+        found = 1;
+        break;
+      }
+      node = ((list_t *)node)->ptr;
+    }
+    if (!found) {
+      list_enqueue(queue, (void *)(uintptr_t)signo);
+    }
   }
   return 0;
 }
@@ -550,6 +581,64 @@ int sys_symlink(const char *oldpath, const char *newpath) {
   TODO();
 }
 
+
+int sys_sigaction(int signo, const void *act, void **oldact){
+  // WEEK8-signal: set new signal action handler
+  /*
+  signo：指出接收信号的类型，也就是要修改哪个信号的处理函数
+
+  act，参数形式是一个void *指针，但实际上这里应该传入一个函数指针，对应了修改后的信号处理函数地址
+
+  oldact，参数形式是一个指向void *指针的指针，我们把旧的处理函数地址存在oldact里面，如果他不是NULL的话。
+  */
+  // TODO();
+
+  if (signo <= 0 || signo >= SIGNAL_NUM) {
+    return 22;
+  }
+  
+  proc_t *proc = proc_curr()->group_leader;
+  
+  if (oldact != NULL) {
+    *oldact = (void *)proc->sigaction[signo];
+  }
+  
+  if (act != NULL) {
+    proc->sigaction[signo] = act;
+  }
+  
+  return 0;
+}
+
+int sys_sigprocmask(int how, const int set, int *oldset){
+  // WEEK8-signal: set new signal action handler
+  
+  proc_t *proc = proc_curr()->group_leader;
+  
+  if (oldset != NULL) {
+    *oldset = proc->sigblocked;
+  }
+  
+  switch (how) {
+    case SIG_BLOCK:
+      proc->sigblocked |= set;
+      break;
+      
+    case SIG_UNBLOCK:
+      proc->sigblocked &= ~set;
+      break;
+      
+    case SIG_SETMASK:
+      proc->sigblocked = set;
+      break;
+      
+    default:
+      return 22;
+  }
+  
+  return 0;
+}
+
 void *syscall_handle[NR_SYS] = {
   [SYS_write] = sys_write,
   [SYS_read] = sys_read,
@@ -589,6 +678,8 @@ void *syscall_handle[NR_SYS] = {
   [SYS_mkfifo] = sys_mkfifo,
   [SYS_link] = sys_link,
   [SYS_symlink] = sys_symlink,
+  [SYS_sigaction] = sys_sigaction,
+  [SYS_sigprocmask] = sys_sigprocmask,
   // [SYS_spinlock_open] = sys_spinlock_open,
   // [SYS_spinlock_acquire] = sys_spinlock_acquire,
   // [SYS_spinlock_release] = sys_spinlock_release,

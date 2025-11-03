@@ -111,34 +111,34 @@ void irq_handle(Context *ctx) {
     exception_debug_handler(ctx);
   }
   switch (ctx->irq) {
-  // TODO: WEEK2 handle syscall
-  case 128: {
-    do_syscall(ctx);
-    break;
-  }
-  // TODO: WEEK2 handle serial and timer
-  case T_IRQ0 + IRQ_COM1: {
-    serial_handle();
-    break;
-  }
-  case T_IRQ0 + IRQ_TIMER: {
-    timer_handle();
-    break;
-  }
-  // TODO: WEEK3-virtual-memory: page fault
-  case 14: {
-    vm_pgfault(get_cr2(), ctx->errcode);
-    break;
-  }
-  // TODO: WEEK4-process-api: schedule
-  case 0x81: {
-    schedule(ctx);
-    break;
-  }
-  default: {
-    // printf("Get error irq %d\n", ctx->irq);
-    assert(ctx->irq >= T_IRQ0 && ctx->irq < T_IRQ0 + NR_INTR);
-  }
+    // TODO: WEEK2 handle syscall
+    case 128: {
+      do_syscall(ctx);
+      break;
+    }
+    // TODO: WEEK2 handle serial and timer
+    case T_IRQ0 + IRQ_COM1: {
+      serial_handle();
+      break;
+    }
+    case T_IRQ0 + IRQ_TIMER: {
+      timer_handle();
+      break;
+    }
+    // TODO: WEEK3-virtual-memory: page fault
+    case 14: {
+      vm_pgfault(get_cr2(), ctx->errcode);
+      break;
+    }
+    // TODO: WEEK4-process-api: schedule
+    case 0x81: {
+      schedule(ctx);
+      break;
+    }
+    default: {
+      // printf("Get error irq %d\n", ctx->irq);
+      assert(ctx->irq >= T_IRQ0 && ctx->irq < T_IRQ0 + NR_INTR);
+    }
   }
   irq_iret(ctx);
 }
