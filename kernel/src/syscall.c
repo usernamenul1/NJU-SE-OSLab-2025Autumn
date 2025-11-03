@@ -504,12 +504,13 @@ int sys_kill(int pid, int signo) {
   if (!proc) {
     return 3;
   }
-  if(signo <= 0 || signo >= SIGNAL_NUM) {
+  if(signo < 0 || signo >= SIGNAL_NUM) {
     return 22;
   }
 
   if (signo == SIGSTOP || signo == SIGCONT || signo == SIGKILL) {
     proc->sigaction[signo](signo, proc);
+    // printf("call %d\n", signo);
   } else {
     list_t *queue = &proc->sigpending_queue;
     int found = 0;
