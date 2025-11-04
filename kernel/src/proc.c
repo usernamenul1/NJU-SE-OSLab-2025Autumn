@@ -308,26 +308,24 @@ proc_t *pid2proc(int pid) {
 void do_signal(proc_t *proc){
   /*
     do_signal接收一个参数proc_t *proc，它会遍历proc这个控制块里面的sigpending_queue，找到一个可以处理的信号，然后调用它的信号处理函数(proc->sigaction[...])，然后返回，因为do_signal每次只处理一个信号，有多的只能等下次再来处理。
-听起来很简单（实际上也确实不难），但是仍旧有一些细节需要好好思考：
+    听起来很简单（实际上也确实不难），但是仍旧有一些细节需要好好思考：
 
-首先，sigpending是一个双端队列，也就是如果你去仔细看list_t的实现，会发现它实际上有prev和next两个指针，所以遍历这个链表不是简单地到NULL结束，你需要思考一下遍历条件怎么写才对，否则很容易出现死循环的错误。信号存储的方式是在list_t.ptr里面存一个整型数（强制转换一下类型就可以在void *里面存int了），把这个信号的编号signo取出来就可以进行后面的处理。
-其次，什么样子的信号才是“可处理的”？由于信号阻塞情况的存在，有一些被接收到的信号会挂在sigpending_queue上面，但是这个时候不会处理它们。你需要通过proc->sigblocked判断某个信号是否被阻塞了。如果信号signo被阻塞了，那么sigblocked的第signo位比特就会是1
-找到signo这个可以处理的信号之后，通过proc->sigaction调用对应的信号处理函数。
-最后，记得用list_remove这个链表API删除掉已经处理过的信号。在遍历过程中删除节点，你需要小心处理。（不过因为后面会处理完一个之后break，所以这里好像问题也不大。）
+    首先，sigpending是一个双端队列，也就是如果你去仔细看list_t的实现，会发现它实际上有prev和next两个指针，所以遍历这个链表不是简单地到NULL结束，你需要思考一下遍历条件怎么写才对，否则很容易出现死循环的错误。信号存储的方式是在list_t.ptr里面存一个整型数（强制转换一下类型就可以在void *里面存int了），把这个信号的编号signo取出来就可以进行后面的处理。
+    其次，什么样子的信号才是“可处理的”？由于信号阻塞情况的存在，有一些被接收到的信号会挂在sigpending_queue上面，但是这个时候不会处理它们。你需要通过proc->sigblocked判断某个信号是否被阻塞了。如果信号signo被阻塞了，那么sigblocked的第signo位比特就会是1
+    找到signo这个可以处理的信号之后，通过proc->sigaction调用对应的信号处理函数。
+    最后，记得用list_remove这个链表API删除掉已经处理过的信号。在遍历过程中删除节点，你需要小心处理。（不过因为后面会处理完一个之后break，所以这里好像问题也不大。）
   */
-  list_t *entry = proc->sigpending_queue.next;
-  while (entry != &proc->sigpending_queue) {
-    int signo = (int)(uintptr_t)(entry->ptr);
+  list_t *queue = &proc->sigpending_queue;
+  list_t *node = queue->next;
+  while (node != queue) {
+    int signo = (int)(uintptr_t)node->ptr;
+    list_t *next_node = node->next;
     if (!(proc->sigblocked & (1 << signo))) {
-      // 可处理信号
-      void (*handler)(int, struct proc *) = proc->sigaction[signo];
-      if (handler) {
-        handler(signo, proc);
-      }
-      list_remove(&proc->sigpending_queue, entry);
-      break;
+      proc->sigaction[signo](signo, proc);
+      list_remove(queue, node);
+      return;
     }
-    entry = entry->next;
+    node = next_node;
   }
 }
 
