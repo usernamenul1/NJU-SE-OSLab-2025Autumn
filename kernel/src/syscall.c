@@ -510,7 +510,6 @@ int sys_kill(int pid, int signo) {
 
   if (signo == SIGSTOP || signo == SIGCONT || signo == SIGKILL) {
     proc->sigaction[signo](signo, proc);
-    // printf("call %d\n", signo);
   } else {
     list_t *queue = &proc->sigpending_queue;
     int found = 0;
@@ -594,7 +593,7 @@ int sys_sigaction(int signo, const void *act, void **oldact){
   */
   // TODO();
 
-  if (signo <= 0 || signo >= SIGNAL_NUM) {
+  if (signo < 0 || signo >= SIGNAL_NUM) {
     return 22;
   }
   
