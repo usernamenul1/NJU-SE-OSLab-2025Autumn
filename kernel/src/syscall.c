@@ -33,12 +33,24 @@ void do_syscall(Context *ctx) {
 
 int sys_write(int fd, const void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
-  return serial_write(buf, count);
+  // return serial_write(buf, count);
+  proc_t * proc = proc_curr()->group_leader;
+  file_t * file = proc_getfile(proc, fd);
+  if (!file) {
+    return -1;
+  }
+  return fwrite(file, buf, count);
 }
 
 int sys_read(int fd, void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
-  return serial_read(buf, count);
+  // return serial_read(buf, count);
+  proc_t * proc = proc_curr()->group_leader;
+  file_t * file = proc_getfile(proc, fd);
+  if (!file) {
+    return -1;
+  }
+  return fread(file, buf, count);
 }
 
 /*
@@ -252,13 +264,6 @@ void sys_exit_group(int status) {
 
 int sys_wait(int *status) {
   // TODO(); // WEEK4 process api
-  /*
-      在上一节我们给PCB加了个成员child_num表示孩子数，如果它为0，代表当前进程没有子进程，所以直接返回-1。
-    然后就调用proc_findzombie找一个当前进程的子僵尸进程，如果返回NULL，代表当前进程的孩子都活着，
-    那就等着呗——类似getchar等字符和sys_sleep等时间，干等不如调用proc_yield切换到别的进程，提高CPU利用率。
-    找到了子僵尸进程，如果status不为NULL代表要把退出状态存进去，然后记录一下用于返回的子进程PID，
-    再调用proc_free把这个给这个僵尸进程收尸——这个函数用于释放进程的页目录、内核栈和PCB，最后别忘了把自己的child_num减一。
-  */
   proc_t *curr = proc_curr()->group_leader;
   if(curr->child_num == 0) return -1;
 
@@ -330,23 +335,73 @@ int sys_sem_close(int sem_id) {
 }
 
 int sys_open(const char *path, int mode) {
-  TODO(); // Lab3-1
+  // TODO(); // Lab3-1
+  proc_t *proc = proc_curr()->group_leader;
+  int fd = proc_allocfile(proc);
+  if (fd < 0) {
+    return -1;
+  }
+  file_t *file = fopen(path, mode);
+  if (!file) {
+    return -1;
+  }
+  proc->files[fd] = file;
+  return fd;
 }
 
 int sys_close(int fd) {
-  TODO(); // Lab3-1
+  // TODO(); // Lab3-1
+  proc_t *proc = proc_curr()->group_leader;
+  file_t *file = proc_getfile(proc, fd);
+  if (!file) {
+    return -1;
+  }
+  fclose(file);
+  proc->files[fd] = NULL;
+  return 0;
 }
 
 int sys_dup(int fd) {
-  TODO(); // Lab3-1
+  // TODO(); // Lab3-1
+  proc_t *proc = proc_curr()->group_leader;
+  file_t *file = proc_getfile(proc, fd);
+  if (!file) {
+    return -1;
+  }
+  int new_fd = proc_allocfile(proc);
+  if (new_fd < 0) {
+    return -1;
+  }
+  proc->files[new_fd] = file;
+  fdup(file);
+  return new_fd;
 }
 
 uint32_t sys_lseek(int fd, uint32_t off, int whence) {
-  TODO(); // Lab3-1
+  // TODO(); // Lab3-1
+  proc_t *proc = proc_curr()->group_leader;
+  file_t *file = proc_getfile(proc, fd);
+  return fseek(file, off, whence);
 }
 
 int sys_fstat(int fd, struct stat *st) {
-  TODO(); // Lab3-1
+  // TODO(); // Lab3-1
+  proc_t *proc = proc_curr()->group_leader;
+  file_t *file = proc_getfile(proc, fd);
+  if (!file) {
+    return -1;
+  }
+  // fstat系统调用是用来获取文件信息的，struct stat结构体的定义见lib/include/lib.h，有三个成员type、size、node——分别是这个文件的类型、大小和inode编号。因此sys_fstat在proc_getfile从当前进程中取出对应文件描述符的file_t*后，首先判断文件类型，磁盘文件的话调用磁盘文件系统的API（itype、isize、ino）来获得相关信息，设备文件的话只需要设置type为TYPE_DEV，其余两项均设为0即可。
+  if (file->type == TYPE_FILE) {
+    st->type = itype(file->inode);
+    st->size = isize(file->inode);
+    st->node = ino(file->inode);
+  } else if (file->type == TYPE_DEV) {
+    st->type = TYPE_DEV;
+    st->size = 0;
+    st->node = 0;
+  }
+  return 0;
 }
 
 int sys_chdir(const char *path) {

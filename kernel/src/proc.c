@@ -80,7 +80,10 @@ proc_t *proc_alloc() {
         pcb[i].sigaction[k] = handle_signal;
       }
       list_init(&pcb[i].sigpending_queue);
-      
+
+      for(int k=0;k<MAX_UFILE;k++){
+        pcb[i].files[k]=NULL;
+      }      
       return &pcb[i];
     }
   }
@@ -164,6 +167,12 @@ void proc_copycurr(proc_t *proc) {
     }
   }
   // Lab3-1: dup opened files
+  for (int i = 0; i < MAX_UFILE; i++) {
+    proc->group_leader->files[i] = curr_main->files[i];
+    if (proc->group_leader->files[i]) {
+      fdup(proc->group_leader->files[i]);
+    }
+  }
   // Lab3-2: dup cwd
   // TODO();
 }
@@ -184,6 +193,11 @@ void proc_makezombie(proc_t *proc, int exitcode) {
   }
 
   // Lab3-1: close opened files
+  for (int i = 0; i < MAX_UFILE; i++) {
+    if (proc->group_leader->files[i]) {
+      fclose(proc->group_leader->files[i]);
+    }
+  }
   // Lab3-2: close cwd
   // TODO();
   sem_v(&proc->join_sem);
@@ -231,12 +245,22 @@ usem_t *proc_getusem(proc_t *proc, int sem_id) {
 
 int proc_allocfile(proc_t *proc) {
   // Lab3-1: find a free slot in proc->files, return its index, or -1 if none
-  TODO();
+  // TODO();
+  for (int i = 0; i < MAX_UFILE; i++) {
+    if (proc->group_leader->files[i] == NULL) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 file_t *proc_getfile(proc_t *proc, int fd) {
   // Lab3-1: return proc->files[fd], or NULL if fd out of bound
-  TODO();
+  // TODO();
+  if (fd >= 0 && fd < MAX_UFILE) {
+    return proc->group_leader->files[fd];
+  }
+  return NULL;
 }
 
 void schedule(Context *ctx) {
