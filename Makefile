@@ -168,7 +168,7 @@ $(USER_ELFS): $(OBJDIR)/%: $(OBJDIR)/%.o $(USER_LIBOBJ) $(LIB_ARCH)
 	@echo LD "->" $@
 	@$(LD) $(LDFLAGS) -e _start -Ttext $(USER_ADDR) $< $(USER_LIBOBJ) $(LIB_ARCH) -o $@
 
-ifeq ($(filter week10 week11 week12, $(STAGE)), $(STAGE))
+ifeq ($(filter week10 week11 week12 week13, $(STAGE)), $(STAGE))
 USER_GENC   := utils/mkfs.c
 USER_GEN    := $(OBJDIR)/utils/mkfs
 else
@@ -176,7 +176,7 @@ USER_GENC   := utils/genuser.c
 USER_GEN    := $(OBJDIR)/utils/genuser
 endif
 
-ifeq ($(filter week9 week10 week11 week12, $(STAGE)), $(STAGE))
+ifeq ($(filter week9 week10 week11 week12 week13, $(STAGE)), $(STAGE))
 USER_FILE   := $(shell find user/file -type f)
 endif
 
