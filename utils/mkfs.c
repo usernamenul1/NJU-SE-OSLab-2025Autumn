@@ -48,6 +48,9 @@ void panic(const char *msg) {
 #define TYPE_FILE 1
 #define TYPE_DIR  2
 #define TYPE_DEV  3
+#define TYPE_PIPE    4
+#define TYPE_FIFO    5
+#define TYPE_SYMLINK 6
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
@@ -67,11 +70,22 @@ typedef struct {
 } sb_t;
 
 // on-disk inode
+// typedef struct {
+//   uint32_t type;   // file type
+//   uint32_t device; // if it is a dev, its dev_id
+//   uint32_t size;   // file size
+//   uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+// } dinode_t;
+
 typedef struct {
-  uint32_t type;   // file type
-  uint32_t device; // if it is a dev, its dev_id
+  uint16_t type;   // file type
+  uint16_t link_count; // link count for hard link
+  union {
+    uint32_t device;   // dev_id for device files
+    uint32_t pipe;     // pipe addr for FIFO files
+  };
   uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
 
 // directory is a file containing a sequence of dirent structures

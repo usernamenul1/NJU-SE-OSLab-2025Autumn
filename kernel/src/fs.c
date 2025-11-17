@@ -125,19 +125,38 @@ typedef struct super_block {
   uint32_t root;   // inode no of root dir
 } sb_t;
 
-// On disk inode
+// // On disk inode
+// typedef struct dinode {
+//   uint32_t type;   // file type
+//   uint32_t device; // if it is a dev, its dev_id
+//   uint32_t size;   // file size
+//   uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+// } dinode_t;
+
 typedef struct dinode {
-  uint32_t type;   // file type
-  uint32_t device; // if it is a dev, its dev_id
+  uint16_t type;   // file type
+  uint16_t link_count; // link count for hard link
+  union {
+    uint32_t device;   // dev_id for device files
+    uint32_t pipe;     // pipe addr for FIFO files
+  };
   uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
+
+#define DINODE_NUM 128
+typedef struct dinode_no {
+  dinode_t dinode;
+  uint32_t no;
+} dinode_no_t;
+
+static dinode_no_t open_dinodes[DINODE_NUM];
 
 struct inode {
   int no;
   int ref;
   int del;
-  dinode_t dinode;
+  dinode_t *dinode;
 };
 
 #define SUPER_BLOCK 32
@@ -211,7 +230,7 @@ static inode_t *iget(uint32_t no) {
 static void iupdate(inode_t *inode) {
   // Lab3-2: sync the inode->dinode to disk
   // call me EVERYTIME after you edit inode->dinode
-  diwrite(&inode->dinode, inode->no);
+  diwrite(*(&inode->dinode), inode->no);
 }
 
 
@@ -248,9 +267,9 @@ static const char* skipelem(const char *path, char *name) {
 
 static void idirinit(inode_t *inode, inode_t *parent) {
   // Lab3-2: init the dir inode, i.e. create . and .. dirent
-  assert(inode->dinode.type == TYPE_DIR);
-  assert(parent->dinode.type == TYPE_DIR); // both should be dir
-  assert(inode->dinode.size == 0); // inode shoule be empty
+  assert(inode->dinode->type == TYPE_DIR);
+  assert(parent->dinode->type == TYPE_DIR); // both should be dir
+  assert(inode->dinode->size == 0); // inode shoule be empty
   dirent_t dirent;
   // set .
   dirent.inode = inode->no;
@@ -267,9 +286,9 @@ static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int ty
   // if off is not NULL, store the offset of the dirent_t to it
   // if no such file and type == TYPE_NONE, return NULL
   // if no such file and type != TYPE_NONE, create the file with the type
-  assert(parent->dinode.type == TYPE_DIR); // parent must be a dir
+  assert(parent->dinode->type == TYPE_DIR); // parent must be a dir
   dirent_t dirent;
-  uint32_t size = parent->dinode.size, empty = size;
+  uint32_t size = parent->dinode->size, empty = size;
   for (uint32_t i = 0; i < size; i += sizeof dirent) {
     // directory is a file containing a sequence of dirent structures
     iread(parent, i, &dirent, sizeof dirent);
@@ -301,7 +320,7 @@ static inode_t *iopen_parent(const char *path, char *name) {
   assert(ip);
   while ((path = skipelem(path, name))) {
     // curr round: need to search name in ip
-    if (ip->dinode.type != TYPE_DIR) {
+    if (ip->dinode->type != TYPE_DIR) {
       // not dir, cannot search
       iclose(ip);
       return NULL;
@@ -389,11 +408,11 @@ void iclose(inode_t *inode) {
 }
 
 uint32_t isize(inode_t *inode) {
-  return inode->dinode.size;
+  return inode->dinode->size;
 }
 
 int itype(inode_t *inode) {
-  return inode->dinode.type;
+  return inode->dinode->type;
 }
 
 uint32_t ino(inode_t *inode) {
@@ -401,13 +420,13 @@ uint32_t ino(inode_t *inode) {
 }
 
 int idevid(inode_t *inode) {
-  return itype(inode) == TYPE_DEV ? inode->dinode.device : -1;
+  return itype(inode) == TYPE_DEV ? inode->dinode->device : -1;
 }
 
 void iadddev(const char *name, int id) {
   inode_t *ip = iopen(name, TYPE_DEV);
   assert(ip);
-  ip->dinode.device = id;
+  ip->dinode->device = id;
   iupdate(ip);
   iclose(ip);
 }
@@ -416,7 +435,7 @@ static int idirempty(inode_t *inode) {
   // Lab3-2: return whether the dir of inode is empty
   // the first two dirent of dir must be . and ..
   // you just need to check whether other dirent are all invalid
-  assert(inode->dinode.type == TYPE_DIR);
+  assert(inode->dinode->type == TYPE_DIR);
   TODO();
 }
 
