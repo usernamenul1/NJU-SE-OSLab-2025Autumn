@@ -25,23 +25,6 @@ int main() {
 }
 
 void init_user_and_go() {
-  // WEEK1: ((void(*)())eip)();
-  // uint32_t eip = load_elf(NULL, "systest");
-  // proc_t* proc = proc_alloc();
-  // proc->entry = eip;
-  // assert(eip != -1);
-  // proc_run(proc);
-
-  // WEEK2: interrupt
-  // PD *pgdir = NULL;
-  // proc_t *proc = proc_alloc();
-  // assert(proc);
-  //   // 1. without args
-  //   char *argv[] = {"sh1", NULL};
-  // assert(load_user(pgdir, proc->ctx, "sh1", argv) == 0);
-  // proc_run(proc);
-  
-  // WEEK3: virtual memory
   proc_t *proc = proc_alloc();
   assert(proc);
   proc->cwd = iopen("/", TYPE_NONE);  // 设置进程的当前工作目录为根目录
@@ -49,9 +32,6 @@ void init_user_and_go() {
   char *argv[] = {"sh", NULL}; 
   assert(load_user(proc->pgdir, proc->ctx, "sh", argv) == 0); 
   proc_addready(proc);
-  // proc_run(proc);
-  
-  // while (1) proc_yield();
 
   sti();
   proc_t *kernel = proc_curr();

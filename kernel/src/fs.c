@@ -125,14 +125,6 @@ typedef struct super_block {
   uint32_t root;   // inode no of root dir
 } sb_t;
 
-// // On disk inode
-// typedef struct dinode {
-//   uint32_t type;   // file type
-//   uint32_t device; // if it is a dev, its dev_id
-//   uint32_t size;   // file size
-//   uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
-// } dinode_t;
-
 typedef struct dinode {
   uint16_t type;   // file type
   uint16_t link_count; // link count for hard link
@@ -156,7 +148,7 @@ struct inode {
   int no;
   int ref;
   int del;
-  dinode_t *dinode;
+  dinode_t *dinode; // 原来是dinode_t, 这里改成dinode_t *
 };
 
 #define SUPER_BLOCK 32
