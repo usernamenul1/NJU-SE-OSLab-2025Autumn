@@ -44,10 +44,11 @@ void init_user_and_go() {
   // WEEK3: virtual memory
   proc_t *proc = proc_alloc();
   assert(proc);
+  proc->cwd = iopen("/", TYPE_NONE);  // 设置进程的当前工作目录为根目录
+  assert(proc->cwd);
   char *argv[] = {"sh", NULL}; 
   assert(load_user(proc->pgdir, proc->ctx, "sh", argv) == 0); 
   proc_addready(proc);
-
   // proc_run(proc);
   
   // while (1) proc_yield();
@@ -55,13 +56,12 @@ void init_user_and_go() {
   sti();
   proc_t *kernel = proc_curr();
   while (1){
-    proc_t *proc_child; 
+    proc_t *proc_child;
     // Don't use zombie_sem cause there should always be one process being runnable.
     cli(); // close interrupt first
     while(!(proc_child=proc_findzombie(kernel))){
       sti();
       proc_yield();
     } 
-
   }
 }

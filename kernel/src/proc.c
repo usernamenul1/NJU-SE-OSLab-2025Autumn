@@ -45,6 +45,7 @@ void init_proc() {
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
+  pcb[0].cwd = iopen("/", TYPE_NONE);
 }
 
 proc_t *proc_alloc() {
@@ -74,6 +75,8 @@ proc_t *proc_alloc() {
       pcb[i].detached = 0;                    // 新线程默认是没有被detach的
       sem_init(&pcb[i].join_sem, 0);         // 初始化join信号量，初始值为0
       
+      pcb[i].cwd = NULL;
+
       // WEEK8-signal
       pcb[i].sigblocked = 0;
       for (int k = 0; k < SIGNAL_NUM; k++) {
@@ -174,6 +177,7 @@ void proc_copycurr(proc_t *proc) {
     }
   }
   // Lab3-2: dup cwd
+  proc->group_leader->cwd = idup(curr_main->cwd);
   // TODO();
 }
 
@@ -199,6 +203,10 @@ void proc_makezombie(proc_t *proc, int exitcode) {
     }
   }
   // Lab3-2: close cwd
+  if (proc->cwd) {
+    iclose(proc->cwd);
+    proc->cwd = NULL;
+  }
   // TODO();
   sem_v(&proc->join_sem);
 }
