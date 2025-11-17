@@ -1,12 +1,13 @@
-#include "klib.h"
 #include "fs.h"
 #include "disk.h"
+#include "klib.h"
 #include "proc.h"
+#include <stdint.h>
 
 #ifdef EASY_FS
 
-#define MAX_FILE  (SECTSIZE / sizeof(dinode_t))
-#define MAX_DEV   16
+#define MAX_FILE (SECTSIZE / sizeof(dinode_t))
+#define MAX_DEV 16
 #define MAX_INODE (MAX_FILE + MAX_DEV)
 
 // On disk inode
@@ -38,7 +39,8 @@ void init_fs() {
 
 inode_t *iopen(const char *path, int type) {
   for (int i = 0; i < MAX_INODE; ++i) {
-    if (!inodes[i].valid) continue;
+    if (!inodes[i].valid)
+      continue;
     if (strcmp(path, inodes[i].dinode.name) == 0) {
       return &inodes[i];
     }
@@ -73,49 +75,35 @@ void iadddev(const char *name, int id) {
   strcpy(inode->dinode.name, name);
 }
 
-uint32_t isize(inode_t *inode) {
-  return inode->dinode.length;
-}
+uint32_t isize(inode_t *inode) { return inode->dinode.length; }
 
-int itype(inode_t *inode) {
-  return inode->type;
-}
+int itype(inode_t *inode) { return inode->type; }
 
-uint32_t ino(inode_t *inode) {
-  return inode - inodes;
-}
+uint32_t ino(inode_t *inode) { return inode - inodes; }
 
-int idevid(inode_t *inode) {
-  return inode->type == TYPE_DEV ? inode->dev : -1;
-}
+int idevid(inode_t *inode) { return inode->type == TYPE_DEV ? inode->dev : -1; }
 
 int iwrite(inode_t *inode, uint32_t off, const void *buf, uint32_t len) {
   panic("write doesn't support");
 }
 
-void itrunc(inode_t *inode) {
-  panic("trunc doesn't support");
-}
+void itrunc(inode_t *inode) { panic("trunc doesn't support"); }
 
-inode_t *idup(inode_t *inode) {
-  return inode;
-}
+inode_t *idup(inode_t *inode) { return inode; }
 
 void iclose(inode_t *inode) { /* do nothing */ }
 
-int iremove(const char *path) {
-  panic("remove doesn't support");
-}
+int iremove(const char *path) { panic("remove doesn't support"); }
 
 #else
 
 #define DISK_SIZE (128 * 1024 * 1024)
-#define BLK_NUM   (DISK_SIZE / BLK_SIZE)
+#define BLK_NUM (DISK_SIZE / BLK_SIZE)
 
-#define NDIRECT   12
+#define NDIRECT 12
 #define NINDIRECT (BLK_SIZE / sizeof(uint32_t))
 
-#define IPERBLK   (BLK_SIZE / sizeof(dinode_t)) // inode num per blk
+#define IPERBLK (BLK_SIZE / sizeof(dinode_t)) // inode num per blk
 
 // super block
 typedef struct super_block {
@@ -126,14 +114,15 @@ typedef struct super_block {
 } sb_t;
 
 typedef struct dinode {
-  uint16_t type;   // file type
+  uint16_t type;       // file type
   uint16_t link_count; // link count for hard link
   union {
-    uint32_t device;   // dev_id for device files
-    uint32_t pipe;     // pipe addr for FIFO files
+    uint32_t device; // dev_id for device files
+    uint32_t pipe;   // pipe addr for FIFO files
   };
-  uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
+  uint32_t size; // file size
+  uint32_t addrs[NDIRECT +
+                 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
 
 #define DINODE_NUM 128
@@ -154,11 +143,9 @@ struct inode {
 #define SUPER_BLOCK 32
 static sb_t sb;
 
-void init_fs() {
-  bread(&sb, sizeof(sb), SUPER_BLOCK, 0);
-}
+void init_fs() { bread(&sb, sizeof(sb), SUPER_BLOCK, 0); }
 
-#define I2BLKNO(no)  (sb.istart + no / IPERBLK)
+#define I2BLKNO(no) (sb.istart + no / IPERBLK)
 #define I2BLKOFF(no) ((no % IPERBLK) * sizeof(dinode_t))
 
 static void diread(dinode_t *di, uint32_t no) {
@@ -173,13 +160,13 @@ static uint32_t dialloc(int type) {
   // Lab3-2: iterate all dinode, find a empty one (type==TYPE_NONE)
   // set type, clean other infos and return its no (remember to write back)
   // if no empty one, just abort
-  // note that first (0th) inode always unused, because dirent's inode 0 mark invalid
+  // note that first (0th) inode always unused, because dirent's inode 0 mark
+  // invalid
   dinode_t dinode;
   for (uint32_t i = 1; i < sb.inum; ++i) {
     diread(&dinode, i);
     // TODO();
     if (dinode.type == TYPE_NONE) {
-      memset(&dinode, 0, sizeof dinode);
       dinode.type = type;
       diwrite(&dinode, i);
       return i;
@@ -204,14 +191,12 @@ static uint32_t balloc() {
     if (byte != 0xffffffff) {
       // TODO();
       for (int j = 0; j < 32; ++j) {
-        if ((byte & (1 << j)) == 0) {
-          // found free block
-          byte |= (1 << j);
+        if (((byte >> j) & 1) == 0) {
+          uint32_t no = 32 * i + j;
+          bzero(no);
+          byte |= 1 << j;
           bwrite(&byte, 4, sb.bitmap, i * 4);
-          uint32_t blkno = i * 32 + j;
-          assert(blkno >= 64); // cannot alloc first 64 block
-          bzero(blkno);
-          return blkno;
+          return no;
         }
       }
     }
@@ -223,10 +208,10 @@ static void bfree(uint32_t blkno) {
   // Lab3-2: clean the bit of blkno in bitmap
   assert(blkno >= 64); // cannot free first 64 block
   // TODO();
-  uint32_t byte;
-  bread(&byte, 4, sb.bitmap, (blkno / 32) * 4);
-  byte &= ~(1 << (blkno % 32));
-  bwrite(&byte, 4, sb.bitmap, (blkno / 32) * 4);
+  uint8_t byte;
+  bread(&byte, 1, sb.bitmap, (blkno / 8));
+  byte &= ~(1 << (blkno % 8));
+  bwrite(&byte, 1, sb.bitmap, (blkno / 8));
 }
 
 #define INODE_NUM 128
@@ -265,7 +250,6 @@ static void iupdate(inode_t *inode) {
   diwrite(*(&inode->dinode), inode->no);
 }
 
-
 // Copy the next path element from path into name.
 // Return a pointer to the element following the copied one.
 // The returned path has no leading slashes,
@@ -278,13 +262,16 @@ static void iupdate(inode_t *inode) {
 //   skipelem("a", name) = "", setting name = "a"
 //   skipelem("", name) = skipelem("////", name) = NULL
 //
-static const char* skipelem(const char *path, char *name) {
+static const char *skipelem(const char *path, char *name) {
   const char *s;
   int len;
-  while (*path == '/') path++;
-  if (*path == 0) return 0;
+  while (*path == '/')
+    path++;
+  if (*path == 0)
+    return 0;
   s = path;
-  while(*path != '/' && *path != 0) path++;
+  while (*path != '/' && *path != 0)
+    path++;
   len = path - s;
   if (len >= MAX_NAME) {
     memcpy(name, s, MAX_NAME);
@@ -293,7 +280,8 @@ static const char* skipelem(const char *path, char *name) {
     memcpy(name, s, len);
     name[len] = 0;
   }
-  while (*path == '/') path++;
+  while (*path == '/')
+    path++;
   return path;
 }
 
@@ -301,7 +289,7 @@ static void idirinit(inode_t *inode, inode_t *parent) {
   // Lab3-2: init the dir inode, i.e. create . and .. dirent
   assert(inode->dinode->type == TYPE_DIR);
   assert(parent->dinode->type == TYPE_DIR); // both should be dir
-  assert(inode->dinode->size == 0); // inode shoule be empty
+  assert(inode->dinode->size == 0);         // inode shoule be empty
   dirent_t dirent;
   // set .
   dirent.inode = inode->no;
@@ -313,7 +301,8 @@ static void idirinit(inode_t *inode, inode_t *parent) {
   iwrite(inode, sizeof dirent, &dirent, sizeof dirent);
 }
 
-static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int type) {
+static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off,
+                        int type) {
   // Lab3-2: iterate the parent dir, find a file whose name is name
   // if off is not NULL, store the offset of the dirent_t to it
   // if no such file and type == TYPE_NONE, return NULL
@@ -326,21 +315,24 @@ static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int ty
     iread(parent, i, &dirent, sizeof dirent);
     if (dirent.inode == 0) {
       // a invalid dirent, record the offset (used in create file), then skip
-      if (empty == size) empty = i;
+      if (empty == size)
+        empty = i;
       continue;
     }
     // a valid dirent, compare the name
     // TODO();
     if (strcmp(dirent.name, name) == 0) {
       // found
-      if (off) *off = i;
+      if (off)
+        *off = i;
       return iget(dirent.inode);
     }
   }
   // not found
-  if (type == TYPE_NONE) return NULL;
-  // need to create the file, first alloc inode, then init dirent, write it to parent
-  // if you create a dir, remember to init it's . and ..
+  if (type == TYPE_NONE)
+    return NULL;
+  // need to create the file, first alloc inode, then init dirent, write it to
+  // parent if you create a dir, remember to init it's . and ..
   // TODO();
   uint32_t ino = dialloc(type);
   inode_t *inode = iget(ino);
@@ -462,8 +454,7 @@ int iread(inode_t *inode, uint32_t off, void *buf, uint32_t len) {
   char *cbuf = buf;
   uint32_t total_len = inode->dinode->size;
   uint32_t i;
-  for (i = 0; i < len && off < total_len; ++i
-, ++off) {
+  for (i = 0; i < len && off < total_len; ++i, ++off) {
     uint32_t blkno = iwalk(inode, off / BLK_SIZE);
     char dbuf[BLK_SIZE];
     bread(dbuf, BLK_SIZE, blkno, 0);
@@ -537,8 +528,9 @@ void iclose(inode_t *inode) {
   if (inode->ref == 1 && inode->del) {
     itrunc(inode);
     difree(inode->no);
-    for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
-      if(&(open_dinodes[i].dinode) == inode->dinode){
+    for (int i = 0; i < DINODE_NUM;
+         i++) { // 在活动dinode数组中找到对应的项并释放它
+      if (&(open_dinodes[i].dinode) == inode->dinode) {
         open_dinodes[i].no = 0;
         inode->dinode = NULL;
       }
@@ -547,17 +539,11 @@ void iclose(inode_t *inode) {
   inode->ref -= 1;
 }
 
-uint32_t isize(inode_t *inode) {
-  return inode->dinode->size;
-}
+uint32_t isize(inode_t *inode) { return inode->dinode->size; }
 
-int itype(inode_t *inode) {
-  return inode->dinode->type;
-}
+int itype(inode_t *inode) { return inode->dinode->type; }
 
-uint32_t ino(inode_t *inode) {
-  return inode->no;
-}
+uint32_t ino(inode_t *inode) { return inode->no; }
 
 int idevid(inode_t *inode) {
   return itype(inode) == TYPE_DEV ? inode->dinode->device : -1;
@@ -579,13 +565,12 @@ static int idirempty(inode_t *inode) {
   // TODO();
   dirent_t dirent;
   uint32_t size = inode->dinode->size;
-  for (uint32_t i = 2 * sizeof dirent; i < size;
-        i += sizeof dirent) {
-      iread(inode, i, &dirent, sizeof dirent);
-      if (dirent.inode != 0) {
-        return 0; // not empty
-      }
+  for (uint32_t i = 2 * sizeof dirent; i < size; i += sizeof dirent) {
+    iread(inode, i, &dirent, sizeof dirent);
+    if (dirent.inode != 0) {
+      return 0; // not empty
     }
+  }
   return 1; // empty
 }
 
@@ -595,8 +580,8 @@ int iremove(const char *path) {
   // then find file in parent, if not exist, return -1
   // if the file need to remove is a dir, only remove it when it's empty
   // . and .. cannot be remove, so check name set by iopen_parent
-  // remove a file just need to clean the dirent points to it and set its inode's del
-  // the real remove will be done at iclose, after everyone close it
+  // remove a file just need to clean the dirent points to it and set its
+  // inode's del the real remove will be done at iclose, after everyone close it
   // TODO();
   char name[MAX_NAME + 1];
   inode_t *parent = iopen_parent(path, name);
@@ -608,7 +593,7 @@ int iremove(const char *path) {
   if (inode == NULL) {
     iclose(parent);
     return -1;
-    }
+  }
   if (inode->dinode->type == TYPE_DIR) {
     // need to check empty
     if (!idirempty(inode)) {
