@@ -415,9 +415,12 @@ int sys_chdir(const char *path) {
     iclose(ip);
     return -1;
   }
+  cli();
   proc_t *proc = proc_curr()->group_leader;
-  iclose(proc->cwd);
   proc->cwd = ip;
+  sti();
+  
+  iclose(proc->cwd);
   return 0;
 }
 
