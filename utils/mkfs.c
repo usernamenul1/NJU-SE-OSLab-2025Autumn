@@ -46,8 +46,11 @@ void panic(const char *msg) {
 
 #define TYPE_NONE 0
 #define TYPE_FILE 1
-#define TYPE_DIR  2
-#define TYPE_DEV  3
+#define TYPE_DIR     2
+#define TYPE_DEV     3
+#define TYPE_PIPE    4
+#define TYPE_FIFO    5
+#define TYPE_SYMLINK 6
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
@@ -67,11 +70,15 @@ typedef struct {
 } sb_t;
 
 // on-disk inode
-typedef struct {
-  uint32_t type;   // file type
-  uint32_t device; // if it is a dev, its dev_id
+typedef struct dinode {
+  uint16_t type;   // file type
+  uint16_t link_count; // link count for hard link
+  union {
+    uint32_t device;   // dev_id for device files
+    uint32_t pipe;     // pipe addr for FIFO files
+  };
   uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
 
 // directory is a file containing a sequence of dirent structures
@@ -166,12 +173,22 @@ blk_t *iwalk(dinode_t *file, uint32_t blk_no) {
   // return the pointer to the file's data's blk_no th block, if no, alloc it
   if (blk_no < NDIRECT) {
     // direct address
-    TODO();
+    if (file->addrs[blk_no] == 0) {
+      file->addrs[blk_no] = balloc();
+    }
+    return bget(file->addrs[blk_no]);
   }
   blk_no -= NDIRECT;
   if (blk_no < NINDIRECT) {
     // indirect address
-    TODO();
+    if (file->addrs[NDIRECT] == 0) {
+      file->addrs[NDIRECT] = balloc();
+    }
+    blk_t *indirect_blk = bget(file->addrs[NDIRECT]);
+    if (indirect_blk->u32buf[blk_no] == 0) {
+      indirect_blk->u32buf[blk_no] = balloc();
+    }
+    return bget(indirect_blk->u32buf[blk_no]);
   }
   panic("file too big");
 }
@@ -179,7 +196,16 @@ blk_t *iwalk(dinode_t *file, uint32_t blk_no) {
 void iappend(dinode_t *file, const void *buf, uint32_t size) {
   // append buf to file's data, remember to add file->size
   // you can append block by block
-  TODO();
+  uint32_t offset = 0;
+  while (offset < size) {
+    uint32_t blk_idx = file->size / BLK_SIZE;
+    uint32_t blk_offset = file->size % BLK_SIZE;
+    blk_t *blk = iwalk(file, blk_idx);
+    uint32_t write_size = MIN(size - offset, BLK_SIZE - blk_offset);
+    memcpy(blk->u8buf + blk_offset, (uint8_t*)buf + offset, write_size);
+    file->size += write_size;
+    offset += write_size;
+  }
 }
 
 void add_file(char *path) {
@@ -195,6 +221,9 @@ void add_file(char *path) {
   strcpy(dirent.name, basename(path));
   iappend(root, &dirent, sizeof dirent);
   // write the file's data, first read it to buf then call iappend
-  TODO();
+  size_t n;
+  while ((n = fread(buf, 1, BLK_SIZE, fp)) > 0) {
+    iappend(inode, buf, n);
+  }
   fclose(fp);
 }

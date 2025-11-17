@@ -127,17 +127,29 @@ typedef struct super_block {
 
 // On disk inode
 typedef struct dinode {
-  uint32_t type;   // file type
-  uint32_t device; // if it is a dev, its dev_id
+  uint16_t type;   // file type
+  uint16_t link_count; // link count for hard link
+  union {
+    uint32_t device;   // dev_id for device files
+    uint32_t pipe;     // pipe addr for FIFO files
+  };
   uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
+
+#define DINODE_NUM 128
+typedef struct dinode_no {
+  dinode_t dinode;
+  uint32_t no;
+} dinode_no_t;
+
+static dinode_no_t open_dinodes[DINODE_NUM];
 
 struct inode {
   int no;
   int ref;
   int del;
-  dinode_t dinode;
+  dinode_t *dinode;
 };
 
 #define SUPER_BLOCK 32
@@ -166,7 +178,12 @@ static uint32_t dialloc(int type) {
   dinode_t dinode;
   for (uint32_t i = 1; i < sb.inum; ++i) {
     diread(&dinode, i);
-    TODO();
+    if (dinode.type == TYPE_NONE) {
+      // found a free inode
+      dinode.type = type;
+      diwrite(&dinode, i);
+      return i;
+    }
   }
   assert(0);
 }
@@ -185,7 +202,20 @@ static uint32_t balloc() {
   for (int i = 0; i < BLK_NUM / 32; ++i) {
     bread(&byte, 4, sb.bitmap, i * 4);
     if (byte != 0xffffffff) {
-      TODO();
+      // found a group with free bit(s)
+      for (int j = 0; j < 32; ++j) {
+        if ((byte & (1 << j)) == 0) {
+          // found a free block at bit j
+          uint32_t blkno = 32 * i + j;
+          // clear the block
+          bzero(blkno);
+          // set the bit to 1
+          byte |= (1 << j);
+          // write back to bitmap
+          bwrite(&byte, 4, sb.bitmap, i * 4);
+          return blkno;
+        }
+      }
     }
   }
   assert(0);
@@ -194,7 +224,17 @@ static uint32_t balloc() {
 static void bfree(uint32_t blkno) {
   // Lab3-2: clean the bit of blkno in bitmap
   assert(blkno >= 64); // cannot free first 64 block
-  TODO();
+  uint32_t byte;
+  // calculate which 32-bit group this block belongs to
+  uint32_t byte_idx = blkno / 32;
+  // calculate bit position within the 32-bit group
+  uint32_t bit_pos = blkno % 32;
+  // read the 32-bit bitmap data
+  bread(&byte, 4, sb.bitmap, byte_idx * 4);
+  // clear the bit
+  byte &= ~(1 << bit_pos);
+  // write back to bitmap
+  bwrite(&byte, 4, sb.bitmap, byte_idx * 4);
 }
 
 #define INODE_NUM 128
@@ -205,13 +245,63 @@ static inode_t *iget(uint32_t no) {
   // if there exist one inode whose no is just no, inc its ref and return it
   // otherwise, find a empty inode slot, init it and return it
   // if no empty inode slot, just abort
-  TODO();
+  
+  // First, check if the inode is already open
+  for (int i = 0; i < INODE_NUM; ++i) {
+    if (inodes[i].ref > 0 && inodes[i].no == no) {
+      // Found it, increment reference count and return
+      inodes[i].ref++;
+      return &inodes[i];
+    }
+  }
+  
+  // Not found, need to allocate a new inode slot
+  inode_t *ip = NULL;
+  for (int i = 0; i < INODE_NUM; ++i) {
+    if (inodes[i].ref == 0) {
+      // Found an empty slot
+      ip = &inodes[i];
+      break;
+    }
+  }
+  assert(ip != NULL); // no empty inode slot
+  
+  // Initialize the inode
+  ip->no = no;
+  ip->ref = 1;
+  ip->del = 0;
+  
+  // Allocate a dinode from open_dinodes array
+  dinode_no_t *dip = NULL;
+  for (int i = 0; i < DINODE_NUM; ++i) {
+    if (open_dinodes[i].no == no) {
+      // Already allocated for this inode number
+      dip = &open_dinodes[i];
+      break;
+    }
+    if (open_dinodes[i].no == 0 && dip == NULL) {
+      // Found an empty slot, record it but continue searching
+      dip = &open_dinodes[i];
+    }
+  }
+  assert(dip != NULL); // no empty dinode slot
+  
+  // Set the dinode pointer
+  ip->dinode = &dip->dinode;
+  
+  // If this is a newly allocated dinode, read from disk
+  if (dip->no != no) {
+    dip->no = no;
+    diread(&dip->dinode, no);
+  }
+  
+  return ip;
 }
 
 static void iupdate(inode_t *inode) {
   // Lab3-2: sync the inode->dinode to disk
   // call me EVERYTIME after you edit inode->dinode
-  diwrite(&inode->dinode, inode->no);
+  diwrite(inode->dinode, inode->no);
 }
 
 
@@ -248,9 +338,9 @@ static const char* skipelem(const char *path, char *name) {
 
 static void idirinit(inode_t *inode, inode_t *parent) {
   // Lab3-2: init the dir inode, i.e. create . and .. dirent
-  assert(inode->dinode.type == TYPE_DIR);
-  assert(parent->dinode.type == TYPE_DIR); // both should be dir
-  assert(inode->dinode.size == 0); // inode shoule be empty
+  assert(inode->dinode->type == TYPE_DIR);
+  assert(parent->dinode->type == TYPE_DIR); // both should be dir
+  assert(inode->dinode->size == 0); // inode shoule be empty
   dirent_t dirent;
   // set .
   dirent.inode = inode->no;
@@ -267,9 +357,9 @@ static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int ty
   // if off is not NULL, store the offset of the dirent_t to it
   // if no such file and type == TYPE_NONE, return NULL
   // if no such file and type != TYPE_NONE, create the file with the type
-  assert(parent->dinode.type == TYPE_DIR); // parent must be a dir
+  assert(parent->dinode->type == TYPE_DIR); // parent must be a dir
   dirent_t dirent;
-  uint32_t size = parent->dinode.size, empty = size;
+  uint32_t size = parent->dinode->size, empty = size;
   for (uint32_t i = 0; i < size; i += sizeof dirent) {
     // directory is a file containing a sequence of dirent structures
     iread(parent, i, &dirent, sizeof dirent);
@@ -279,13 +369,27 @@ static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int ty
       continue;
     }
     // a valid dirent, compare the name
-    TODO();
+    if (strcmp(dirent.name, name) == 0) {
+      // found it
+      if (off != NULL) *off = i;
+      return iget(dirent.inode);
+    }
   }
   // not found
   if (type == TYPE_NONE) return NULL;
   // need to create the file, first alloc inode, then init dirent, write it to parent
   // if you create a dir, remember to init it's . and ..
-  TODO();
+  uint32_t ino = dialloc(type);
+  inode_t *ip = iget(ino);
+  if (type == TYPE_DIR) {
+    idirinit(ip, parent);
+  }
+  // create dirent in parent
+  dirent.inode = ino;
+  strcpy(dirent.name, name);
+  iwrite(parent, empty, &dirent, sizeof dirent);
+  if (off != NULL) *off = empty;
+  return ip;
 }
 
 static inode_t *iopen_parent(const char *path, char *name) {
@@ -296,12 +400,12 @@ static inode_t *iopen_parent(const char *path, char *name) {
   if (path[0] == '/') {
     ip = iget(sb.root);
   } else {
-    ip = idup(proc_curr()->cwd);
+    ip = idup(proc_curr()->group_leader->cwd);
   }
   assert(ip);
   while ((path = skipelem(path, name))) {
     // curr round: need to search name in ip
-    if (ip->dinode.type != TYPE_DIR) {
+    if (ip->dinode->type != TYPE_DIR) {
       // not dir, cannot search
       iclose(ip);
       return NULL;
@@ -336,7 +440,11 @@ inode_t *iopen(const char *path, int type) {
   }
   // path do have parent, use iopen_parent and ilookup to open it
   // remember to close the parent inode after you ilookup it
-  TODO();
+  inode_t *parent = iopen_parent(path, name);
+  if (parent == NULL) return NULL;
+  inode_t *ip = ilookup(parent, name, NULL, type);
+  iclose(parent);
+  return ip;
 }
 
 static uint32_t iwalk(inode_t *inode, uint32_t no) {
@@ -389,11 +497,11 @@ void iclose(inode_t *inode) {
 }
 
 uint32_t isize(inode_t *inode) {
-  return inode->dinode.size;
+  return inode->dinode->size;
 }
 
 int itype(inode_t *inode) {
-  return inode->dinode.type;
+  return inode->dinode->type;
 }
 
 uint32_t ino(inode_t *inode) {
@@ -401,13 +509,13 @@ uint32_t ino(inode_t *inode) {
 }
 
 int idevid(inode_t *inode) {
-  return itype(inode) == TYPE_DEV ? inode->dinode.device : -1;
+  return itype(inode) == TYPE_DEV ? inode->dinode->device : -1;
 }
 
 void iadddev(const char *name, int id) {
   inode_t *ip = iopen(name, TYPE_DEV);
   assert(ip);
-  ip->dinode.device = id;
+  ip->dinode->device = id;
   iupdate(ip);
   iclose(ip);
 }
@@ -416,7 +524,7 @@ static int idirempty(inode_t *inode) {
   // Lab3-2: return whether the dir of inode is empty
   // the first two dirent of dir must be . and ..
   // you just need to check whether other dirent are all invalid
-  assert(inode->dinode.type == TYPE_DIR);
+  assert(inode->dinode->type == TYPE_DIR);
   TODO();
 }
 

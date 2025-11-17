@@ -60,7 +60,7 @@ typedef struct proc {
     list_t sigpending_queue;   
 
   file_t *files[MAX_UFILE]; // Lab3-1
-  //inode_t *cwd; // Lab3-2
+  inode_t *cwd; // Lab3-2
 } proc_t;
 
 void init_proc();
