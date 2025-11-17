@@ -416,8 +416,19 @@ int sys_chdir(const char *path) {
     return -1;
   }
   proc_t *proc = proc_curr()->group_leader;
-  iclose(proc->cwd);
+
+  // iclose(proc->cwd);
+  // proc->cwd = ip;
+  
+    // 原子地交换 cwd 指针：禁中断以避免并发修改（单核/可禁中断场景）
+  cli();
+  inode_t *old = proc->cwd;
   proc->cwd = ip;
+  sti();
+
+  // 在临界区外关闭旧 cwd（引用计数安全）
+  iclose(old);
+  
   return 0;
 }
 
