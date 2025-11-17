@@ -62,23 +62,15 @@ int sys_brk(void *addr) {
   size_t brk = proc->brk; // rewrite me
   size_t new_brk = PAGE_UP(addr); // rewrite me
   if (brk == 0) {
-    proc_curr()->brk = new_brk; // uncomment me in WEEK3-virtual-memory
+    proc->brk = new_brk; // uncomment me in WEEK3-virtual-memory
   } else if (new_brk > brk) {
     // TODO();
     vm_map(vm_curr(), brk, new_brk - brk, PTE_P | PTE_W | PTE_U);
     proc->brk = new_brk;
   } else if (new_brk < brk) {
-    // can just do nothing
-    // recover memory, Lab 1 extend
     // TODO();
-    // for(size_t addr = PAGE_UP(new_brk); addr < PAGE_UP(brk); addr += PGSIZE) {
-    //   PTE *pte = vm_walkpte(vm_curr(), addr, 0);
-    //   if(pte && pte->present) {
-    //     kfree(PTE2PG(*pte));
-    //     pte->val = 0;
-    //   }
-    // }
-    // proc->brk = new_brk;
+    vm_unmap(vm_curr(), new_brk, brk - new_brk);
+    proc->brk = new_brk;
   }
   return 0;
 }
