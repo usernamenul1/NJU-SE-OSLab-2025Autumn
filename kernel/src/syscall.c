@@ -69,7 +69,7 @@ int sys_brk(void *addr) {
     proc->brk = new_brk;
   } else if (new_brk < brk) {
     // TODO();
-    vm_unmap(vm_curr(), new_brk, brk - new_brk);
+    // vm_unmap(vm_curr(), new_brk, brk - new_brk);
     proc->brk = new_brk;
   }
   return 0;
