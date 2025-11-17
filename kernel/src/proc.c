@@ -205,7 +205,6 @@ void proc_makezombie(proc_t *proc, int exitcode) {
   // Lab3-2: close cwd
   if (proc->cwd) {
     iclose(proc->cwd);
-    proc->cwd = NULL;
   }
   // TODO();
   sem_v(&proc->join_sem);

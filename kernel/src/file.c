@@ -28,21 +28,15 @@ file_t *fopen(const char *path, int mode) {
   // iopen in Lab3-2: if file exist, open and return it
   //       if file not exist and type==TYPE_NONE, return NULL
   //       if file not exist and type!=TYPE_NONE, create the file as type
-  if(mode & O_CREATE){
-    int open_type;
-    if(mode & O_DIR){
-      open_type = TYPE_DIR;
-    } else {
-      open_type = TYPE_FILE;
-    }
-    ip = iopen(path, open_type);
-    if(!ip) goto bad;
-  } else {
-    ip = iopen(path, TYPE_NONE);
-    if(!ip) goto bad;
-  }
   // you can ignore this in Lab3-1
   int open_type = 114514;
+  if((mode & O_CREATE) == 0)
+    open_type=TYPE_NONE;
+  else {
+    if (mode & O_DIR)
+      open_type=TYPE_DIR;
+    else open_type=TYPE_FILE;
+  }
   ip = iopen(path, open_type);
   if (!ip) goto bad;
   int type = itype(ip);
