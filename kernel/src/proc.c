@@ -1,5 +1,7 @@
+#include "fs.h"
 #include "klib.h"
 #include "cte.h"
+#include "lib.h"
 #include "sem.h"
 #include "vme.h"
 #include "proc.h"
@@ -25,6 +27,7 @@ void init_proc() {
   for (int i = 0; i < MAX_USEM; i++) {
     pcb[0].usems[i] = NULL;
   }
+  pcb[0].cwd = iopen("/", TYPE_NONE);
   // WEEK7: thread
   pcb[0].tgid = 0;                // 主线程的进程组
   pcb[0].thread_num = 1;         // 主线程的线程数量为
@@ -74,6 +77,8 @@ proc_t *proc_alloc() {
       pcb[i].detached = 0;                    // 新线程默认是没有被detach的
       sem_init(&pcb[i].join_sem, 0);         // 初始化join信号量，初始值为0
       
+      pcb[i].cwd = NULL;
+
       // WEEK8-signal
       pcb[i].sigblocked = 0;
       for (int k = 0; k < SIGNAL_NUM; k++) {
@@ -159,6 +164,9 @@ void proc_copycurr(proc_t *proc) {
 
   proc->parent = curr_main;
   curr_main->child_num++;
+
+  proc->group_leader->cwd = idup(curr_main->cwd);
+
   // WEEK5-semaphore: dup opened usems
   for (int i = 0; i < MAX_USEM; i++) {
     proc->usems[i] = curr_main->usems[i];
@@ -199,6 +207,9 @@ void proc_makezombie(proc_t *proc, int exitcode) {
     }
   }
   // Lab3-2: close cwd
+  if(proc->cwd){
+    iclose(proc->cwd);
+  }
   // TODO();
   sem_v(&proc->join_sem);
 }

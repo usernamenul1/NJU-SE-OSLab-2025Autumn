@@ -451,12 +451,27 @@ static uint32_t iwalk(inode_t *inode, uint32_t no) {
   // return the blkno of the file's data's no th block, if no, alloc it
   if (no < NDIRECT) {
     // direct address
-    TODO();
+    if (inode->dinode->addrs[no] == 0) {
+      inode->dinode->addrs[no] = balloc();
+      iupdate(inode);
+    }
+    return inode->dinode->addrs[no];
   }
   no -= NDIRECT;
   if (no < NINDIRECT) {
     // indirect address
-    TODO();
+    if (inode->dinode->addrs[NDIRECT] == 0) {
+      inode->dinode->addrs[NDIRECT] = balloc();
+      iupdate(inode);
+    }
+    uint32_t indirect_blk = inode->dinode->addrs[NDIRECT];
+    uint32_t blkno;
+    bread(&blkno, sizeof(uint32_t), indirect_blk, no * sizeof(uint32_t));
+    if (blkno == 0) {
+      blkno = balloc();
+      bwrite(&blkno, sizeof(uint32_t), indirect_blk, no * sizeof(uint32_t));
+    }
+    return blkno;
   }
   assert(0); // file too big, not need to handle this case
 }
@@ -464,7 +479,23 @@ static uint32_t iwalk(inode_t *inode, uint32_t no) {
 int iread(inode_t *inode, uint32_t off, void *buf, uint32_t len) {
   // Lab3-2: read the inode's data [off, MIN(off+len, size)) to buf
   // use iwalk to get the blkno and read blk by blk
-  TODO();
+  if (off >= inode->dinode->size) {
+    return 0;
+  }
+  uint32_t total = MIN(len, inode->dinode->size - off);
+  uint32_t read_bytes = 0;
+  
+  while (read_bytes < total) {
+    uint32_t blk_idx = (off + read_bytes) / BLK_SIZE;
+    uint32_t blk_offset = (off + read_bytes) % BLK_SIZE;
+    uint32_t blkno = iwalk(inode, blk_idx);
+    uint32_t read_size = MIN(total - read_bytes, BLK_SIZE - blk_offset);
+    
+    bread((uint8_t*)buf + read_bytes, read_size, blkno, blk_offset);
+    read_bytes += read_size;
+  }
+  
+  return read_bytes;
 }
 
 int iwrite(inode_t *inode, uint32_t off, const void *buf, uint32_t len) {
@@ -472,13 +503,64 @@ int iwrite(inode_t *inode, uint32_t off, const void *buf, uint32_t len) {
   // if off>size, return -1 (can not cross size before write)
   // if off+len>size, update it as new size (but can cross size after write)
   // use iwalk to get the blkno and read blk by blk
-  TODO();
+  if (off > inode->dinode->size) {
+    return -1;
+  }
+  
+  uint32_t write_bytes = 0;
+  
+  while (write_bytes < len) {
+    uint32_t blk_idx = (off + write_bytes) / BLK_SIZE;
+    uint32_t blk_offset = (off + write_bytes) % BLK_SIZE;
+    uint32_t blkno = iwalk(inode, blk_idx);
+    uint32_t write_size = MIN(len - write_bytes, BLK_SIZE - blk_offset);
+    
+    bwrite((uint8_t*)buf + write_bytes, write_size, blkno, blk_offset);
+    write_bytes += write_size;
+  }
+  
+  // update file size if necessary
+  if (off + len > inode->dinode->size) {
+    inode->dinode->size = off + len;
+    iupdate(inode);
+  }
+  
+  return write_bytes;
 }
 
 void itrunc(inode_t *inode) {
   // Lab3-2: free all data block used by inode (direct and indirect)
   // mark all address of inode 0 and mark its size 0
-  TODO();
+  
+  // free direct blocks
+  for (int i = 0; i < NDIRECT; ++i) {
+    if (inode->dinode->addrs[i] != 0) {
+      bfree(inode->dinode->addrs[i]);
+      inode->dinode->addrs[i] = 0;
+    }
+  }
+  
+  // free indirect blocks
+  if (inode->dinode->addrs[NDIRECT] != 0) {
+    uint32_t indirect_blk = inode->dinode->addrs[NDIRECT];
+    uint32_t blkno;
+    
+    // free all data blocks pointed by indirect block
+    for (int i = 0; i < NINDIRECT; ++i) {
+      bread(&blkno, sizeof(uint32_t), indirect_blk, i * sizeof(uint32_t));
+      if (blkno != 0) {
+        bfree(blkno);
+      }
+    }
+    
+    // free the indirect block itself
+    bfree(indirect_blk);
+    inode->dinode->addrs[NDIRECT] = 0;
+  }
+  
+  // set size to 0
+  inode->dinode->size = 0;
+  iupdate(inode);
 }
 
 inode_t *idup(inode_t *inode) {
@@ -487,11 +569,18 @@ inode_t *idup(inode_t *inode) {
   return inode;
 }
 
+
 void iclose(inode_t *inode) {
   assert(inode);
   if (inode->ref == 1 && inode->del) {
     itrunc(inode);
     difree(inode->no);
+    for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
+      if(&(open_dinodes[i].dinode) == inode->dinode){
+        open_dinodes[i].no = 0;
+        inode->dinode = NULL;
+      }
+    }
   }
   inode->ref -= 1;
 }
@@ -525,7 +614,20 @@ static int idirempty(inode_t *inode) {
   // the first two dirent of dir must be . and ..
   // you just need to check whether other dirent are all invalid
   assert(inode->dinode->type == TYPE_DIR);
-  TODO();
+  dirent_t dirent;
+  uint32_t size = inode->dinode->size;
+  
+  // Skip first two entries (. and ..)
+  for (uint32_t i = 2 * sizeof(dirent_t); i < size; i += sizeof(dirent_t)) {
+    iread(inode, i, &dirent, sizeof(dirent_t));
+    if (dirent.inode != 0) {
+      // Found a valid dirent, directory is not empty
+      return 0;
+    }
+  }
+  
+  // All dirents after . and .. are invalid, directory is empty
+  return 1;
 }
 
 int iremove(const char *path) {
@@ -536,7 +638,52 @@ int iremove(const char *path) {
   // . and .. cannot be remove, so check name set by iopen_parent
   // remove a file just need to clean the dirent points to it and set its inode's del
   // the real remove will be done at iclose, after everyone close it
-  TODO();
+  
+  char name[MAX_NAME + 1];
+  inode_t *parent = iopen_parent(path, name);
+  
+  if (parent == NULL) {
+    return -1;
+  }
+  
+  // Check if trying to remove . or ..
+  if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+    iclose(parent);
+    return -1;
+  }
+  
+  // Find the file in parent directory
+  uint32_t off;
+  inode_t *ip = ilookup(parent, name, &off, TYPE_NONE);
+  
+  if (ip == NULL) {
+    // File doesn't exist
+    iclose(parent);
+    return -1;
+  }
+  
+  // If it's a directory, check if it's empty
+  if (ip->dinode->type == TYPE_DIR) {
+    if (!idirempty(ip)) {
+      // Directory is not empty, cannot remove
+      iclose(ip);
+      iclose(parent);
+      return -1;
+    }
+  }
+  
+  // Mark inode for deletion
+  ip->del = 1;
+  
+  // Remove the directory entry
+  dirent_t dirent;
+  memset(&dirent, 0, sizeof(dirent_t));
+  iwrite(parent, off, &dirent, sizeof(dirent_t));
+  
+  // Close both inodes
+  iclose(ip);
+  iclose(parent);
+  
+  return 0;
 }
-
 #endif

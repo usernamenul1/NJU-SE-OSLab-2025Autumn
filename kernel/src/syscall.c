@@ -405,7 +405,20 @@ int sys_fstat(int fd, struct stat *st) {
 }
 
 int sys_chdir(const char *path) {
-  TODO(); // Lab3-2
+  // TODO(); // Lab3-2
+
+  inode_t *ip = iopen(path, TYPE_NONE);
+  if (!ip) {
+    return -1;
+  }
+  if (itype(ip) != TYPE_DIR) {
+    iclose(ip);
+    return -1;
+  }
+  proc_t *proc = proc_curr()->group_leader;
+  iclose(proc->cwd);
+  proc->cwd = ip;
+  return 0;
 }
 
 int sys_unlink(const char *path) {
