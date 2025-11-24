@@ -2,6 +2,7 @@
 #include "file.h"
 #include "proc.h"
 #include "vme.h"
+#include "fs.h"
 
 #define TOTAL_FILE 128
 
@@ -148,4 +149,21 @@ void fclose(file_t *file) {
       iclose(file->inode);
     }
   }
+}
+
+int flink(const char *oldpath, const char *newpath) {
+  inode_t *old_ip = iopen(oldpath, TYPE_NONE);
+  if (!old_ip) return -1;
+  if (itype(old_ip) == TYPE_DIR) {
+    iclose(old_ip);
+    return -1;
+  }
+  inode_t *new_ip = ilink(newpath, old_ip);
+  if (!new_ip) {
+    iclose(old_ip);
+    return -1;
+  }
+  iclose(new_ip);
+  iclose(old_ip);
+  return 0;
 }

@@ -181,6 +181,7 @@ static uint32_t dialloc(int type) {
     if (dinode.type == TYPE_NONE) {
       // found a free inode
       dinode.type = type;
+      dinode.link_count = 1;
       diwrite(&dinode, i);
       return i;
     }
@@ -673,7 +674,12 @@ int iremove(const char *path) {
   }
   
   // Mark inode for deletion
-  ip->del = 1;
+  // ip->del = 1;
+  ip->dinode->link_count--;
+  iupdate(ip);
+  if (ip->dinode->link_count == 0) {
+    ip->del = 1;
+  }
   
   // Remove the directory entry
   dirent_t dirent;
@@ -686,4 +692,39 @@ int iremove(const char *path) {
   
   return 0;
 }
+
+inode_t *ilink(const char *path, inode_t *old_inode){
+  char name[MAX_NAME + 1];
+  if (skipelem(path, name) == NULL) return NULL;
+  
+  inode_t *parent = iopen_parent(path, name);
+  if (parent == NULL) return NULL;
+  
+  // Check if name already exists
+  dirent_t dirent;
+  uint32_t size = parent->dinode->size, empty = size;
+  for (uint32_t i = 0; i < size; i += sizeof dirent) {
+    iread(parent, i, &dirent, sizeof dirent);
+    if (dirent.inode == 0) {
+      if (empty == size) empty = i;
+      continue;
+    }
+    if (strcmp(dirent.name, name) == 0) {
+      iclose(parent);
+      return NULL;
+    }
+  }
+  
+  // Create new link
+  old_inode->dinode->link_count++;
+  iupdate(old_inode);
+  
+  dirent.inode = old_inode->no;
+  strcpy(dirent.name, name);
+  iwrite(parent, empty, &dirent, sizeof dirent);
+  
+  iclose(parent);
+  return iget(old_inode->no);
+}
+
 #endif

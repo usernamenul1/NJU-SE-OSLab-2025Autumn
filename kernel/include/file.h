@@ -24,5 +24,6 @@ int fwrite(file_t *file, const void *buf, uint32_t size);
 uint32_t fseek(file_t *file, uint32_t off, int whence);
 file_t *fdup(file_t *file);
 void fclose(file_t *file);
+int flink(const char *oldpath, const char *newpath);
 
 #endif
