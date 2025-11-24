@@ -75,6 +75,7 @@ int sem_close(int sem_id) {
 }
 
 int open(const char *path, int mode) {
+  // printf("syscall open: path=%s, mode=%d\n", path, mode);
   return (int)syscall(SYS_open, (size_t)path, (size_t)mode, 0, 0, 0);
 }
 

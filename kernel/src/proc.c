@@ -201,15 +201,19 @@ void proc_makezombie(proc_t *proc, int exitcode) {
   }
 
   // Lab3-1: close opened files
-  for (int i = 0; i < MAX_UFILE; i++) {
-    if (proc->group_leader->files[i]) {
-      fclose(proc->group_leader->files[i]);
+  // Only close files if the group leader (process) is exiting
+  if (proc == proc->group_leader) {
+    for (int i = 0; i < MAX_UFILE; i++) {
+      if (proc->group_leader->files[i]) {
+        fclose(proc->group_leader->files[i]);
+      }
+    }
+    // Lab3-2: close cwd
+    if(proc->cwd != NULL){
+      iclose(proc->cwd);
     }
   }
-  // Lab3-2: close cwd
-  if(proc->cwd != NULL){
-    iclose(proc->cwd);
-  }
+  
   // TODO();
   sem_v(&proc->join_sem);
 }
@@ -284,7 +288,7 @@ void schedule(Context *ctx) {
     因为这样会让整个操作系统只会在最前面两个进程相互切换，应该从当前进程在pcb的下一个位置开始循环遍历整个数组，
     不过这个遍历其实不必写终止条件，因为我们保证pcb中总有至少一个READY进程存在（注意：允许找了一圈后还是找到自己这种情况发生，
     此时表示只有一个可以执行的进程）；
-    找到了要切换到的进程，因为READY进程PCB的ctx成员一定指向这个进程的入口，就直接调用proc_run设置要切换到的进程的状态、
+    找到了要切换到的進程，因为READY進程PCB的ctx成员一定指向這個進程的入口，就直接调用proc_run设置要切换到的进程的状态、
     设置当前进程为这个要切换到的进程、再通过irq_iret中断返回进入这个要切换到的进程即可，至此，一次进程切换就结束了；
   */
   curr->ctx = ctx;
