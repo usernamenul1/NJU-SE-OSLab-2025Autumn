@@ -333,7 +333,7 @@ int sys_open(const char *path, int mode) {
   if (fd < 0) {
     return -1;
   }
-  file_t *file = fopen(path, mode);
+  file_t *file = fopen(path, mode, 0);
   if (!file) {
     return -1;
   }
@@ -638,7 +638,8 @@ int sys_link(const char *oldpath, const char *newpath) {
 }
 
 int sys_symlink(const char *oldpath, const char *newpath) {
-  TODO();
+  // TODO();
+  return fsymlink(oldpath, newpath);
 }
 
 

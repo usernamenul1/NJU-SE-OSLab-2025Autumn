@@ -21,7 +21,8 @@ static file_t *falloc() {
   return NULL;
 }
 
-file_t *fopen(const char *path, int mode) {
+file_t *fopen(const char *path, int mode, int depth) {
+  if (depth > 35) return NULL;
   file_t *fp = falloc();
   inode_t *ip = NULL;
   if (!fp) goto bad;
@@ -43,7 +44,20 @@ file_t *fopen(const char *path, int mode) {
   ip = iopen(path, open_type);
   if (!ip) goto bad;
   int type = itype(ip);
-  if (type == TYPE_FILE || type == TYPE_DIR) {
+  if (type == TYPE_SYMLINK) {
+    // Lab3-2: handle symlink
+    // read the target path from symlink file
+    char target_path[MAX_NAME + 1];
+    int ret = iread(ip, 0, target_path, MAX_NAME + 1);
+    iclose(ip);
+    ip = NULL; // prevent double close in bad
+    
+    if (ret != MAX_NAME + 1) goto bad;
+    
+    // release the current file_t and recursively open the target
+    fclose(fp);
+    return fopen(target_path, mode, depth + 1);
+  } else if (type == TYPE_FILE || type == TYPE_DIR) {
     // TODO: Lab3-2, if type is not DIR, go bad if mode&O_DIR
     if (type != TYPE_DIR && (mode & O_DIR)) goto bad;
     // TODO: Lab3-2, if type is DIR, go bad if mode WRITE or TRUNC
@@ -166,4 +180,28 @@ int flink(const char *oldpath, const char *newpath) {
   iclose(new_ip);
   iclose(old_ip);
   return 0;
+}
+
+int fsymlink(const char *oldpath, const char *newpath) {
+  // check if newpath already exists
+  inode_t *ip = iopen(newpath, TYPE_NONE);
+  if (ip) {
+    iclose(ip);
+    return -1;
+  }
+  
+  // create new symlink file
+  ip = iopen(newpath, TYPE_SYMLINK);
+  if (!ip) return -1;
+  
+  // write oldpath to the file
+  // ensure buffer is zero-initialized and size is MAX_NAME + 1
+  char buf[MAX_NAME + 1];
+  memset(buf, 0, sizeof(buf));
+  strncpy(buf, oldpath, MAX_NAME);
+  
+  int ret = iwrite(ip, 0, buf, MAX_NAME + 1);
+  iclose(ip);
+  
+  return (ret == MAX_NAME + 1) ? 0 : -1;
 }
