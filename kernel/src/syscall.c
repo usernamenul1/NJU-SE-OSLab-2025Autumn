@@ -377,13 +377,12 @@ uint32_t sys_lseek(int fd, uint32_t off, int whence) {
 }
 
 int sys_fstat(int fd, struct stat *st) {
-  // TODO(); // Lab3-1
   proc_t *proc = proc_curr()->group_leader;
   file_t *file = proc_getfile(proc, fd);
   if (!file) {
     return -1;
   }
-  // fstat系统调用是用来获取文件信息的，struct stat结构体的定义见lib/include/lib.h，有三个成员type、size、node——分别是这个文件的类型、大小和inode编号。因此sys_fstat在proc_getfile从当前进程中取出对应文件描述符的file_t*后，首先判断文件类型，磁盘文件的话调用磁盘文件系统的API（itype、isize、ino）来获得相关信息，设备文件的话只需要设置type为TYPE_DEV，其余两项均设为0即可。
+  
   if (file->type == TYPE_FILE) {
     st->type = itype(file->inode);
     st->size = isize(file->inode);
@@ -393,9 +392,18 @@ int sys_fstat(int fd, struct stat *st) {
     st->size = 0;
     st->node = 0;
   } else if (file->type == TYPE_PIPE) {
-    st->type = TYPE_PIPE;
-    st->size = file->pipe->full;
-    st->node = 0;
+    // 区分 FIFO 和普通 pipe
+    if (file->inode != NULL) {
+      // 这是 FIFO
+      st->type = TYPE_FIFO;
+      st->size = file->pipe->full;
+      st->node = ino(file->inode);
+    } else {
+      // 这是普通 pipe
+      st->type = TYPE_PIPE;
+      st->size = file->pipe->full;
+      st->node = 0;
+    }
   }
   return 0;
 }
@@ -637,7 +645,24 @@ int sys_pipe(int fd[2]) {
 }
 
 int sys_mkfifo(const char *path, int mode){
-  TODO();
+  proc_t *proc = proc_curr()->group_leader;
+  
+  // 调用 mkfifo 创建 FIFO 文件
+  file_t *fp = mkfifo(path, mode);
+  if (!fp) {
+    return -1;
+  }
+  
+  // 分配文件描述符
+  int fd = proc_allocfile(proc);
+  if (fd < 0) {
+    fclose(fp);
+    return -1;
+  }
+  
+  // 将 FIFO 文件加入进程的文件描述符表
+  proc->files[fd] = fp;
+  return fd;
 }
 
 int sys_link(const char *oldpath, const char *newpath) {

@@ -571,19 +571,25 @@ inode_t *idup(inode_t *inode) {
 }
 
 
-void iclose(inode_t *inode) {
-  assert(inode);
-  if (inode->ref == 1 && inode->del) {
-    itrunc(inode);
-    difree(inode->no);
-    for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
-      if(&(open_dinodes[i].dinode) == inode->dinode){
-        open_dinodes[i].no = 0;
-        inode->dinode = NULL;
+void iclose(inode_t *ip) {
+  assert(ip);
+  ip->ref--;
+  if (ip->ref == 0) {
+    if (ip->del) {
+      // 如果是 FIFO 文件,删除对应的 pipe
+      if (itype(ip) == TYPE_FIFO) {
+        rmfifo(ino(ip));
+      }
+      itrunc(ip);
+      difree(ip->no);
+      for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
+        if(&(open_dinodes[i].dinode) == ip->dinode){
+          open_dinodes[i].no = 0;
+          ip->dinode = NULL;
+        }
       }
     }
   }
-  inode->ref -= 1;
 }
 
 uint32_t isize(inode_t *inode) {
@@ -725,6 +731,18 @@ inode_t *ilink(const char *path, inode_t *old_inode){
   
   iclose(parent);
   return iget(old_inode->no);
+}
+
+int ififoaddr(inode_t *inode){
+  // ififoaddr用来返回inode->dinode当中的pipe编号
+  assert(itype(inode) == TYPE_FIFO);
+  return inode->dinode->pipe;
+}
+void isetfifo(inode_t *ip, void *pipe){
+  // isetfifo用来设置inode->dinode当中的pipe编号（更新完记得调用iupdate把更新之后的结果写回到内存里面）
+  assert(itype(ip) == TYPE_FIFO);
+  ip->dinode->pipe = (uint32_t)pipe;
+  iupdate(ip);
 }
 
 #endif

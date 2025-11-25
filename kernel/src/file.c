@@ -25,6 +25,27 @@ static file_t *falloc() {
   return NULL;
 }
 
+static pipe_t *pipe_alloc(){
+    for(int i = 0; i < TOTAL_PIPE; i++){
+        if(pipes[i].read_open == 0 && pipes[i].write_open == 0){
+            return &pipes[i];
+        }
+    }
+    return NULL;
+}
+
+void pipe_init(pipe_t *pipe){
+  pipe->read_pos = 0;
+  pipe->write_pos = 0;
+  pipe->read_open = 1;
+  pipe->write_open = 1;
+  pipe->empty = PIPE_SIZE;
+  pipe->full = 0;
+  sem_init(&pipe->mutex, 1);
+  sem_init(&pipe->cv_buf, 0);
+  pipe->no = 0;
+}
+
 file_t *fopen(const char *path, int mode, int depth) {
   if (depth > 35) return NULL;
   file_t *fp = falloc();
@@ -78,6 +99,26 @@ file_t *fopen(const char *path, int mode, int depth) {
     fp->dev_op = dev_get(idevid(ip));
     iclose(ip);
     ip = NULL;
+  } else if (type == TYPE_FIFO) {
+    // 处理 FIFO 文件
+    int fifo_addr = ififoaddr(ip);
+    pipe_t *pipe = (pipe_t *)fifo_addr;
+    
+    // 检查 pipe 是否有效,如果无效或 inode 不匹配则重新分配
+    if (!pipe || pipe->no != ino(ip)) {
+      pipe = pipe_alloc();
+      if (!pipe) goto bad;
+      pipe_init(pipe);
+      pipe->no = ino(ip);
+      isetfifo(ip, pipe);
+    }
+    
+    fp->type = TYPE_PIPE;
+    fp->pipe = pipe;
+    fp->inode = ip;
+    fp->readable = !(mode & O_WRONLY);
+    fp->writable = (mode & O_WRONLY) || (mode & O_RDWR);
+    fp->offset = 0;
   } else assert(0);
   fp->readable = !(mode & O_WRONLY);
   fp->writable = (mode & O_WRONLY) || (mode & O_RDWR);
@@ -170,20 +211,26 @@ void fclose(file_t *file) {
     if (file->type == TYPE_FILE) {
       iclose(file->inode);
     } else if (file->type == TYPE_PIPE) {
-      pipe_t *pipe = file->pipe;
-      sem_p(&pipe->mutex);
-      if (file->readable) {
-        pipe->read_open = 0;
+      // 检查是否是 FIFO
+      if (file->inode != NULL) {
+        // 这是 FIFO,按照普通文件方式关闭
+        iclose(file->inode);
+      } else {
+        // 这是普通 pipe,关闭管道两端
+        pipe_t *pipe = file->pipe;
+        sem_p(&pipe->mutex);
+        if (file->readable) {
+          pipe->read_open = 0;
+        }
+        if (file->writable) {
+          pipe->write_open = 0;
+        }
+        // 唤醒所有等待在管道上的进程
+        while (!list_empty(&pipe->cv_buf.wait_list)) {
+          sem_v(&pipe->cv_buf);
+        }
+        sem_v(&pipe->mutex);
       }
-      if (file->writable) {
-        pipe->write_open = 0;
-      }
-      // 唤醒所有等待在管道上的进程（读进程或写进程）
-      // 这样它们可以检测到管道一端已关闭并正确返回（如返回EOF或Broken Pipe）
-      while (!list_empty(&pipe->cv_buf.wait_list)) {
-        sem_v(&pipe->cv_buf);
-      }
-      sem_v(&pipe->mutex);
     }
   }
 }
@@ -227,27 +274,6 @@ int fsymlink(const char *oldpath, const char *newpath) {
   iclose(ip);
   
   return (ret == MAX_NAME + 1) ? 0 : -1;
-}
-
-static pipe_t *pipe_alloc(){
-    for(int i = 0; i < TOTAL_PIPE; i++){
-        if(pipes[i].read_open == 0 && pipes[i].write_open == 0){
-            return &pipes[i];
-        }
-    }
-    return NULL;
-}
-
-void pipe_init(pipe_t *pipe){
-  pipe->read_pos = 0;
-  pipe->write_pos = 0;
-  pipe->read_open = 1;
-  pipe->write_open = 1;
-  pipe->empty = PIPE_SIZE;
-  pipe->full = 0;
-  sem_init(&pipe->mutex, 1);
-  sem_init(&pipe->cv_buf, 0);
-  pipe->no = 0;
 }
 
 int pipe_open(file_t *pipe_files[2]) {
@@ -398,4 +424,50 @@ void pipe_close(pipe_t *pipe) {
   pipe->read_open = 0;
   pipe->write_open = 0;
   memset(pipe->buffer, 0, PIPE_SIZE);
+}
+
+file_t *mkfifo(const char *path, int mode){
+  inode_t *ip = iopen(path, TYPE_NONE);
+  if (ip) {
+    iclose(ip);
+    return NULL;
+  }
+  
+  file_t *fp = falloc();
+  if (!fp) return NULL;
+  
+  pipe_t *pipe = pipe_alloc();
+  if (!pipe) {
+    fp->ref = 0;
+    return NULL;
+  }
+  
+  ip = iopen(path, TYPE_FIFO);
+  if (!ip) {
+    fp->ref = 0;
+    return NULL;
+  }
+  
+  pipe_init(pipe);
+  pipe->no = ino(ip);
+  isetfifo(ip, pipe);
+  
+  fp->type = TYPE_PIPE;
+  fp->pipe = pipe;
+  fp->inode = ip;
+  fp->readable = !(mode & O_WRONLY);
+  fp->writable = (mode & O_WRONLY) || (mode & O_RDWR);
+  fp->offset = 0;
+  
+  return fp;
+}
+
+void rmfifo(int no){
+  for(int i = 0; i < TOTAL_PIPE; i++){
+    if(pipes[i].no == no){
+      pipe_close(&pipes[i]);
+      pipes[i].no = 0;
+      return;
+    }
+  }
 }
