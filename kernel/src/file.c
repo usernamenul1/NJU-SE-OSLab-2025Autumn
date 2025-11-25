@@ -8,6 +8,10 @@
 
 file_t files[TOTAL_FILE];
 
+#define TOTAL_PIPE 32
+
+static pipe_t pipes[TOTAL_PIPE];
+
 static file_t *falloc() {
   // Lab3-1: find a file whose ref==0, init it, inc ref and return it, return NULL if none
   // TODO();
@@ -105,6 +109,8 @@ int fread(file_t *file, void *buf, uint32_t size) {
     return n;
   } else if (file->type == TYPE_DEV) {
     return file->dev_op->read(buf, size);
+  } else if (file->type == TYPE_PIPE) {
+    return pipe_read(file, buf, size);
   }
   return -1;
 }
@@ -120,6 +126,8 @@ int fwrite(file_t *file, const void *buf, uint32_t size) {
     return n;
   } else if (file->type == TYPE_DEV) {
     return file->dev_op->write(buf, size);
+  } else if (file->type == TYPE_PIPE) {
+    return pipe_write(file, buf, size);
   }
   return -1;
 }
@@ -161,6 +169,21 @@ void fclose(file_t *file) {
   if (file->ref == 0) {
     if (file->type == TYPE_FILE) {
       iclose(file->inode);
+    } else if (file->type == TYPE_PIPE) {
+      pipe_t *pipe = file->pipe;
+      sem_p(&pipe->mutex);
+      if (file->readable) {
+        pipe->read_open = 0;
+      }
+      if (file->writable) {
+        pipe->write_open = 0;
+      }
+      // 唤醒所有等待在管道上的进程（读进程或写进程）
+      // 这样它们可以检测到管道一端已关闭并正确返回（如返回EOF或Broken Pipe）
+      while (!list_empty(&pipe->cv_buf.wait_list)) {
+        sem_v(&pipe->cv_buf);
+      }
+      sem_v(&pipe->mutex);
     }
   }
 }
@@ -204,4 +227,175 @@ int fsymlink(const char *oldpath, const char *newpath) {
   iclose(ip);
   
   return (ret == MAX_NAME + 1) ? 0 : -1;
+}
+
+static pipe_t *pipe_alloc(){
+    for(int i = 0; i < TOTAL_PIPE; i++){
+        if(pipes[i].read_open == 0 && pipes[i].write_open == 0){
+            return &pipes[i];
+        }
+    }
+    return NULL;
+}
+
+void pipe_init(pipe_t *pipe){
+  pipe->read_pos = 0;
+  pipe->write_pos = 0;
+  pipe->read_open = 1;
+  pipe->write_open = 1;
+  pipe->empty = PIPE_SIZE;
+  pipe->full = 0;
+  sem_init(&pipe->mutex, 1);
+  sem_init(&pipe->cv_buf, 0);
+  pipe->no = 0;
+}
+
+int pipe_open(file_t *pipe_files[2]) {
+  // TODO: WEEK11-link-pipe
+  pipe_t *pipe = pipe_alloc();
+  if(!pipe) return -1;
+
+  // alloc read_side and write_side
+  file_t *read_side = falloc();
+  file_t *write_side = falloc();
+  if (!read_side || !write_side) {
+      if (read_side) fclose(read_side);
+      if (write_side) fclose(write_side);
+      return -1;
+  }
+  assert(read_side && write_side);
+
+  // 设置文件结构
+  read_side->type = TYPE_PIPE;
+  read_side->pipe = pipe;
+  read_side->inode = NULL;
+  read_side->dev_op = NULL;
+  read_side->readable = 1;
+  read_side->writable = 0;
+  read_side->offset = 0;
+  read_side->ref = 1;
+
+  write_side->type = TYPE_PIPE;
+  write_side->pipe = pipe;
+  write_side->inode = NULL;
+  write_side->dev_op = NULL;
+  write_side->readable = 0;
+  write_side->writable = 1;
+  write_side->offset = 0;
+  write_side->ref = 1;
+
+  // 初始化管道结构
+  pipe_init(pipe);
+
+  pipe_files[0] = read_side;
+  pipe_files[1] = write_side;
+
+  assert(pipe_files[0] && pipe_files[1]);
+
+  return 0;
+}
+
+int pipe_read(file_t *file, void *buf, uint32_t size) {
+  pipe_t *pipe = file->pipe;
+  sem_p(&pipe->mutex);
+
+  if (!pipe->read_open) {
+    sem_v(&pipe->mutex);
+    return -1;
+  }
+
+  // If pipe is empty, wait
+  while (pipe->full == 0) {
+    if (!pipe->write_open) {
+      sem_v(&pipe->mutex);
+      return 0; // EOF
+    }
+    
+    // Notify writers (though if empty, writers shouldn't be waiting for space, but for correctness)
+    while (!list_empty(&pipe->cv_buf.wait_list)) {
+        sem_v(&pipe->cv_buf);
+    }
+
+    sem_v(&pipe->mutex);
+    sem_p(&pipe->cv_buf);
+    sem_p(&pipe->mutex);
+  }
+
+  int read_count = 0;
+  char *p = (char *)buf;
+  
+  // Read available data up to size
+  int to_read = size;
+  if (to_read > pipe->full) {
+    to_read = pipe->full;
+  }
+
+  for (int i = 0; i < to_read; i++) {
+    p[i] = pipe->buffer[pipe->read_pos];
+    pipe->read_pos = (pipe->read_pos + 1) % PIPE_SIZE;
+  }
+  pipe->full -= to_read;
+  pipe->empty += to_read;
+  read_count = to_read;
+
+  // Wake up writers
+  while (!list_empty(&pipe->cv_buf.wait_list)) {
+      sem_v(&pipe->cv_buf);
+  }
+
+  sem_v(&pipe->mutex);
+  return read_count;
+}
+
+int pipe_write(file_t *file, const void *buf, uint32_t size) {
+  pipe_t *pipe = file->pipe;
+  sem_p(&pipe->mutex);
+
+  if (!pipe->write_open) {
+    sem_v(&pipe->mutex);
+    return -1;
+  }
+
+  int written = 0;
+  const char *p = (const char *)buf;
+
+  while (written < size) {
+    if (!pipe->read_open) {
+      sem_v(&pipe->mutex);
+      return written;
+    }
+
+    if (pipe->full == PIPE_SIZE) {
+      // Buffer full, wait
+      while (!list_empty(&pipe->cv_buf.wait_list)) {
+          sem_v(&pipe->cv_buf);
+      }
+      sem_v(&pipe->mutex);
+      sem_p(&pipe->cv_buf);
+      sem_p(&pipe->mutex);
+      continue;
+    }
+
+    pipe->buffer[pipe->write_pos] = p[written];
+    pipe->write_pos = (pipe->write_pos + 1) % PIPE_SIZE;
+    pipe->full++;
+    pipe->empty--;
+    written++;
+  }
+
+  // Wake up readers
+  while (!list_empty(&pipe->cv_buf.wait_list)) {
+      sem_v(&pipe->cv_buf);
+  }
+
+  sem_v(&pipe->mutex);
+  return written;
+}
+
+void pipe_close(pipe_t *pipe) {
+  // TODO: WEEK11-link-pipe
+  assert(pipe);
+  pipe->read_open = 0;
+  pipe->write_open = 0;
+  memset(pipe->buffer, 0, PIPE_SIZE);
 }

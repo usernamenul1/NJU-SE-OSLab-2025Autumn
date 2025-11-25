@@ -392,6 +392,10 @@ int sys_fstat(int fd, struct stat *st) {
     st->type = TYPE_DEV;
     st->size = 0;
     st->node = 0;
+  } else if (file->type == TYPE_PIPE) {
+    st->type = TYPE_PIPE;
+    st->size = file->pipe->full;
+    st->node = 0;
   }
   return 0;
 }
@@ -446,26 +450,6 @@ void sys_munmap(void *addr) {
 
 int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(void)){
   // TODO();
-  /*
-      前面三个参数和clone是一样的，这里就不解释了。有点意思的是随后一个参数：void (*ret_entry)(void)。这个参数是干什么的呢？这就需要结合sys_clone的实现来讲。
-      sys_clone的第一步需要用proc_alloc分配一个空的控制块。如果分配失败直接返回-1就可以了。
-      这个新的线程的tgid就是当前运行进程的tgid，它的group_leader需要指向当前进程的主线程。我们还需要维护当前进程的线程链表（对应thread_group），
-    确保每个线程都维护在这个由thread_group串联的链表中，同时保证链表头就是主线程group_leader。我们规定只有主线程的parent有意义，
-    普通线程的parent设置成NULL就可以了。最后，主线程对应的thread_num需要增加以维护正确的线程数量。
-      线程不分配独立的内存地址空间，而是共享同一个进程的页表信息，因此新建线程直接使用主线程的页表即可。
-      此外，我们需要为这个新建线程维护其用户栈，栈顶就是传入的参数stack。相信大家再处理了load_args对栈帧维护应当很熟悉了。
-    简而言之，就是一次将参数压栈，再将返回地址压栈。压栈参数很简单，因为entry只有一个参数args，把它压进stack里面就可以了。
-    相比之下，返回地址就有些棘手了：函数的返回地址应该是什么呢？
-      返回地址对应了函数结束之后程序跳到哪里去运行。线程结束之后，应该直接退出才对，那么这个返回地址应该怎样处理呢？
-    这就要请出了上面那个之前没讲的参数ret_entry了。大家可以到user/ulib/syscall.c里面看到clone系统调用的实现：
-    ret_entry的位置传入的是clone_ret_entry这个函数，也就是说理论上我们希望clone创建的线程运行entry结束之后就会跳转到
-    （或者说返回到）clone_ret_entry这个函数运行，而clone_ret_entry就是在取出存放在%eax里面的返回值之后，显示调用了thread_exit返回。
-    这样一来，线程执行的entry函数就不必要显示调用thread_exit来结束线程了，直接使用return也可以。当然，这个是先和真实的Linux肯定有出入，
-    实际上我们定义的这个clone相比于Linux中真实的clone调用，更加趋近于pthread_create这个库函数。有兴趣的同学可以去了解一下真实Linux里面clone的实现。
-      构造完用户栈之后，需要构造线程的中断上下文方便线程的切换，eip要指向要运行的函数entry，esp需要指向线程用户栈stack，其他和load_user里面的设置一样。
-      而线程的内核栈需要像之前一样通过kalloc分配，这一步在分配控制块时就已经完成。
-      最后调用proc_addready准备运行，再返回该控制块的pid即可。 
-  */
   proc_t *proc = proc_curr();
   proc_t *thread = proc_alloc();
   if (!thread) {
@@ -625,7 +609,31 @@ int sys_cv_close(int cv_id) {
 }
 
 int sys_pipe(int fd[2]) {
-  TODO();
+  proc_t *proc = proc_curr()->group_leader;
+  file_t *files[2];
+  if (pipe_open(files) != 0) {
+    return -1;
+  }
+  int fd0 = proc_allocfile(proc);
+  if (fd0 < 0) {
+    fclose(files[0]);
+    fclose(files[1]);
+    return -1;
+  }
+  proc->files[fd0] = files[0];
+
+  int fd1 = proc_allocfile(proc);
+  if (fd1 < 0) {
+    proc->files[fd0] = NULL;
+    fclose(files[0]);
+    fclose(files[1]);
+    return -1;
+  }
+  proc->files[fd1] = files[1];
+
+  fd[0] = fd0;
+  fd[1] = fd1;
+  return 0;
 }
 
 int sys_mkfifo(const char *path, int mode){
