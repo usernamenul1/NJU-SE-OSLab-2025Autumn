@@ -1,29 +1,62 @@
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 #include <pthread.h>
 #include <nanomsg/nn.h>
 #include <nanomsg/bus.h>
-#include "node.h"
 #include "protocol.h"
+#include "node.h"
 #include "cmd.h"
 #include "tx.h"
 
+#define MSG_QUEUE_SIZE 100
+
+extern Message msg_queue[MSG_QUEUE_SIZE];
+extern int msg_queue_head;
+extern int msg_queue_tail;
+extern pthread_mutex_t msg_queue_mutex;
+extern pthread_cond_t msg_queue_cond;
+
 void *send_thread_func() {
-    // TODO
+    Message msg;
     
     while (1) {
-        // TODO
-
+        pthread_mutex_lock(&msg_queue_mutex);
+        while (msg_queue_head == msg_queue_tail) {
+            pthread_cond_wait(&msg_queue_cond, &msg_queue_mutex);
+        }
+        msg = msg_queue[msg_queue_head];
+        msg_queue_head = (msg_queue_head + 1) % MSG_QUEUE_SIZE;
+        pthread_mutex_unlock(&msg_queue_mutex);
+        
+        send_message(&msg);
     }
     return NULL;
 }
 
 void *receive_thread_func() {
-    // TODO
-
+    Message msg;
+    
     while (1) {
-        // TODO
-
+        if (receive_message(&msg) < 0) {
+            continue;
+        }
+        
+        switch (msg.type) {
+            case NODE_BROADCAST: {
+                Node node;
+                deserialize_node(msg.content, &node);
+                add_node(&node);
+                break;
+            }
+            case TX_BROADCAST: {
+                // TODO: 处理交易广播
+                break;
+            }
+            default:
+                break;
+        }
     }
     return NULL;
 }

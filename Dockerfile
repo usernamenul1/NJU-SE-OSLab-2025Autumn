@@ -1,4 +1,4 @@
-FROM ubuntu:22.04-amd64
+FROM ubuntu:22.04
 
 COPY sources.list /etc/apt/
 

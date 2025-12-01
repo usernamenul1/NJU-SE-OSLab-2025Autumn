@@ -48,7 +48,12 @@ void show_txs() {
 }
 
 void hello() {
-    // TODO
+    Node local_node;
+    snprintf(local_node.ip, sizeof(local_node.ip), "%s", ip_local);
+    snprintf(local_node.port, sizeof(local_node.port), "%s", port_local);
+    snprintf(local_node.pub, sizeof(local_node.pub), "%s", pub_local);
+    send_node(&local_node);
+    printf("[+] Hello broadcasted!\n");
 }
 
 void new_transfer(const char* to, const int value) {
