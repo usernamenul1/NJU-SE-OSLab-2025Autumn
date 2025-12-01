@@ -68,7 +68,6 @@ void new_transfer(const char* to, const int value) {
     // 添加并发送交易
     if (add_tx(&tx) == 0) {
         send_tx(&tx);
-        printf("[+] Transfer broadcasted!\n");
     }
 }
 
@@ -77,7 +76,6 @@ void new_tx(const Tx *tx) {
     if (add_tx(tx) == 0) {
         // 验证通过，发送交易到网络
         send_tx(tx);
-        printf("[+] Transaction broadcasted!\n");
     }
 }
 
