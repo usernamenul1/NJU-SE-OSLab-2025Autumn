@@ -107,6 +107,7 @@ int add_node(const Node *node) {
         node_cnt++;
         // 连接到新节点
         sender_connect(node->ip, node->port);
+        return 1; // 成功添加新节点
     }
     
     return 0;

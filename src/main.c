@@ -47,11 +47,16 @@ void *receive_thread_func() {
             case NODE_BROADCAST: {
                 Node node;
                 deserialize_node(msg.content, &node);
-                add_node(&node);
+                // 如果成功添加了新节点，则广播给其他节点
+                if (add_node(&node) == 1) {
+                    send_node(&node);
+                }
                 break;
             }
             case TX_BROADCAST: {
-                // TODO: 处理交易广播
+                Tx tx;
+                deserialize_tx(msg.content, &tx);
+                add_tx(&tx);
                 break;
             }
             default:
