@@ -5,3 +5,4 @@ __pycache__
 /*.log
 compile_commands.json
 .cache
+grade/__pycache__/

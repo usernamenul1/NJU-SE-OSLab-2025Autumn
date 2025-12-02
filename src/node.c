@@ -1,8 +1,17 @@
+#include <stdio.h>
 #include <string.h>
 #include <pthread.h>
 #include <ini.h>
-#include "node.h"
 #include "protocol.h"
+#include "node.h"
+
+#define MSG_QUEUE_SIZE 100
+
+Message msg_queue[MSG_QUEUE_SIZE];
+int msg_queue_head = 0;
+int msg_queue_tail = 0;
+pthread_mutex_t msg_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t msg_queue_cond = PTHREAD_COND_INITIALIZER;
 
 char node_local[10], ip_local[16], port_local[6], pub_local[PUB_SIZE], prv_local[PRV_SIZE];
 int node_cnt;
@@ -66,13 +75,40 @@ void show_node(const Node *node) {
 }
 
 int send_node(const Node *node) {
-    // TODO
-
+    Message msg;
+    msg.type = NODE_BROADCAST;
+    serialize_node(node, msg.content, sizeof(msg.content));
+    
+    pthread_mutex_lock(&msg_queue_mutex);
+    msg_queue[msg_queue_tail] = msg;
+    msg_queue_tail = (msg_queue_tail + 1) % MSG_QUEUE_SIZE;
+    pthread_cond_signal(&msg_queue_cond);
+    pthread_mutex_unlock(&msg_queue_mutex);
+    
     return 0;
 }
 
 int add_node(const Node *node) {
-    // TODO
+    // 检查节点是否已存在
+    for (int i = 0; i < node_cnt; i++) {
+        if (strcmp(nodes[i].pub, node->pub) == 0) {
+            return 0; // 节点已存在
+        }
+    }
+    
+    // 检查是否是本地节点
+    if (strcmp(node->pub, pub_local) == 0) {
+        return 0;
+    }
+    
+    // 添加新节点
+    if (node_cnt < MAX_NODES) {
+        memcpy(&nodes[node_cnt], node, sizeof(Node));
+        node_cnt++;
+        // 连接到新节点
+        sender_connect(node->ip, node->port);
+        return 1; // 成功添加新节点
+    }
     
     return 0;
 }
