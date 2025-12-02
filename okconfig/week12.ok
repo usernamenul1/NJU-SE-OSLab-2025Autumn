@@ -1,6 +1,6 @@
 {
-    "name": "week13",
-    "endpoint": "week13",
+    "name": "week12",
+    "endpoint": "week12",
     "src": [
         "src/cmd.c",
         "src/main.c",
