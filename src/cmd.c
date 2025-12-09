@@ -73,7 +73,12 @@ void show_blocks() {
 
 void hello() {
     // TODO
-
+    Node local_node;
+    snprintf(local_node.ip, sizeof(local_node.ip), "%s", ip_local);
+    snprintf(local_node.port, sizeof(local_node.port), "%s", port_local);
+    snprintf(local_node.pub, sizeof(local_node.pub), "%s", pub_local);
+    send_node(&local_node);
+    printf("[+] Hello broadcasted!\n");
 }
 
 void pack() {
@@ -93,12 +98,26 @@ void cb_transfer(const char* to, const int value) {
 
 void new_transfer(const char* to, const int value, const int fee) {
     // TODO
-
+    Tx tx;
+    tx.value = value;
+    snprintf(tx.from, PUB_SIZE, "%s", pub_local);
+    snprintf(tx.to, PUB_SIZE, "%s", to);
+    
+    // 使用本地私钥签名
+    sign_tx(&tx, tx.signature, SIG_SIZE);
+    
+    // 添加并发送交易
+    if (add_tx(&tx) == 0) {
+        send_tx(&tx);
+    }
 }
 
 void new_tx(const Tx *tx) {
-    // TODO
-    
+    // 先添加交易到本地（会验证签名）
+    if (add_tx(tx) == 0) {
+        // 验证通过，发送交易到网络
+        send_tx(tx);
+    }
 }
 
 void process_cmd(char *cmd) {

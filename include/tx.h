@@ -2,6 +2,7 @@
 #define TX_H
 
 #define MAX_TXS 500
+#define MAX_ACCOUNTS 100
 
 #include "utils.h"
 
@@ -23,7 +24,9 @@ int deserialize_tx(const unsigned char *buffer, Tx *tx);
 void show_tx(const Tx *tx);
 int sign_tx(const Tx *tx, char *signature, size_t signature_len);
 int verify_tx_signature(const Tx *tx);
+int verify_tx_value(const Tx *tx);
 int send_tx(const Tx *tx);
 int add_tx(const Tx *tx);
+int eval_tx(const Tx *tx);
 
 #endif // TX_H

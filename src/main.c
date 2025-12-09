@@ -30,7 +30,6 @@ void *receive_thread_func() {
     return NULL;
 }
 
-
 void *cmd_thread_func() {
     char cmd[CMD_SIZE];
     while (1) {
