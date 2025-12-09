@@ -2,7 +2,6 @@
 #define TX_H
 
 #define MAX_TXS 500
-#define MAX_ACCOUNTS 100
 
 #include "utils.h"
 
