@@ -84,10 +84,7 @@ int add_tx(const Tx *tx) {
     
     // 检查交易是否已存在（避免重复添加）
     for (int i = 0; i < tx_cnt; i++) {
-        if (strcmp(txs[i].from, tx->from) == 0 &&
-            strcmp(txs[i].to, tx->to) == 0 &&
-            txs[i].value == tx->value &&
-            strcmp(txs[i].signature, tx->signature) == 0) {
+        if (txs[i].id == tx->id) {
             return 1; // 交易已存在
         }
     }

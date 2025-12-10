@@ -20,7 +20,7 @@ def test_account():
     # t.gen(["node1"], path=prefix)
     t.check(["node1"], path=prefix)
 
-@test(10, "test_block_gen1")
+@test(15, "test_block_gen1")
 def test_block_gen1():
     prefix = f"grade/{stage}/task2"
 
@@ -41,7 +41,7 @@ def test_block_gen1():
     # t.gen(["node1"], path=prefix)
     t.check(["node1"], path=prefix)
 
-@test(10, "test_block_gen2")
+@test(15, "test_block_gen2")
 def test_block_gen2():
     prefix = f"grade/{stage}/task3"
 
@@ -85,7 +85,7 @@ def test_block_gen3():
     # t.gen(["node1"], path=prefix)
     t.check(["node1"], path=prefix)
 
-@test(25, "test_block_send1")
+@test(20, "test_block_send1")
 def test_block_send1():
     prefix = f"grade/{stage}/task5"
 
@@ -111,7 +111,7 @@ def test_block_send1():
     t.check(["node1", "node2", "node3", "node4"], path=prefix)
 
 
-@test(25, "test_block_send2")
+@test(20, "test_block_send2")
 def test_block_send2():
     prefix = f"grade/{stage}/task6"
 

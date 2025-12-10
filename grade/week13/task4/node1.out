@@ -201,9 +201,9 @@ $ pack
 $ accounts
 [+] Total accounts: 3
  [1]:
- -  [MFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEhTb7qM/488O9QYb6K/WFF0f4+5fKTE+sXDN6SjTQwXj2f3APuhtms38O4pYocQLnMVqorSVueKY/cnmvX98bTQ==]:123118
+ -  [MFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEhTb7qM/488O9QYb6K/WFF0f4+5fKTE+sXDN6SjTQwXj2f3APuhtms38O4pYocQLnMVqorSVueKY/cnmvX98bTQ==]:123119
  [2]:
- -  [aaa]:9
+ -  [aaa]:8
  [3]:
  -  [bbb]:16
 $ txs

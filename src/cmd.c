@@ -5,6 +5,7 @@
 #include "cmd.h"
 #include "protocol.h"
 #include "node.h"
+#include "block.h"
 
 void help() {
     printf("[+] Usage:\n");
@@ -82,8 +83,10 @@ void hello() {
 }
 
 void pack() {
-    // TODO
-
+    Block block;
+    memset(&block, 0, sizeof(Block));
+    pack_txs_to_block(&block);
+    send_block(&block);
 }
 
 void cb_transfer(const char* to, const int value) {
@@ -97,9 +100,10 @@ void cb_transfer(const char* to, const int value) {
 }
 
 void new_transfer(const char* to, const int value, const int fee) {
-    // TODO
     Tx tx;
+    tx.id = rand();
     tx.value = value;
+    tx.fee = fee;
     snprintf(tx.from, PUB_SIZE, "%s", pub_local);
     snprintf(tx.to, PUB_SIZE, "%s", to);
     

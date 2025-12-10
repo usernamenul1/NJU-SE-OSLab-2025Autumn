@@ -56,13 +56,14 @@ int eval_tx_to_account(const Tx *tx) {
     }
     to_account->balance += tx->value;
     
-    // 如果不是 coinbase 交易，处理 from 账户（扣款）
+    // 如果不是 coinbase 交易，处理 from 账户（扣款 + 手续费）
     if (strcmp(tx->from, COIN_BASE) != 0) {
         Account *from_account = find_or_create_account(tx->from);
         if (from_account == NULL) {
             return -1;
         }
         from_account->balance -= tx->value;
+        from_account->balance -= tx->fee;
     }
     
     return 0;

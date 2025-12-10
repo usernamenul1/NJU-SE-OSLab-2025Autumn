@@ -246,6 +246,15 @@ class MultiProcessesTester:
         if path:
             exps = read_exps(path)
             for node in nodes:
+                if not match(outs[node], exps[node]):
+                    print(f"\n=== MISMATCH for {node} ===")
+                    print(f"--- Expected ({len(exps[node])} blocks) ---")
+                    for i, block in enumerate(exps[node]):
+                        print(f"Block {i}: {block}")
+                    print(f"--- Actual ({len(outs[node])} blocks) ---")
+                    for i, block in enumerate(outs[node]):
+                        print(f"Block {i}: {block}")
+                    print("=== END MISMATCH ===\n")
                 assert match(outs[node], exps[node])
         else:
             assert len(set(map(str, outs.values()))) == 1
